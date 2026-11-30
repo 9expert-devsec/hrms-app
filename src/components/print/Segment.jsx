@@ -8,6 +8,7 @@
  *   S      a typed-dot fill-in: empty → dots end to end; with a value → 3-pt
  *          gap, the value, 3-pt gap, dots to the end (or centred between two
  *          runs). components/print/fit.js shrinks a value that does not fit.
+ *          `overlay` (opt-in): the dots run unbroken and the value sits on them.
  *   Box    the checkbox square, ticked or not
  */
 import { Children, cloneElement } from "react";
@@ -66,8 +67,23 @@ export const Icon = ({ children, style }) => (
  * both sides of it. PrintFit shrinks a value that does not fit, then lets it
  * wrap.
  */
-export function S({ children, style, base = 14, center = false }) {
+export function S({ children, style, base = 14, center = false, overlay = false }) {
   const has = children != null && children !== "" && children !== false;
+  if (overlay) {
+    // Opt-in (leave form, round 44): the dots run unbroken from end to end and
+    // the value is written ON them, lifted by --pf-lift (PF_OVERLAY_CSS); fit.js
+    // shrinks it to fit and never wraps it. The default markup below is unchanged.
+    return (
+      <span className="pf-seg pf-seg-over" style={style} data-fit="over" data-base-pt={base}>
+        <span className="pf-dots">{DOT_FILL}</span>
+        {has && (
+          <span className={center ? "pf-over pf-over-c" : "pf-over"}>
+            <span className="pf-vt">{children}</span>
+          </span>
+        )}
+      </span>
+    );
+  }
   return (
     <span className="pf-seg" style={style} data-fit="line" data-base-pt={base}>
       {has && center && <span className="pf-dots pf-dots-l">{DOT_FILL}</span>}

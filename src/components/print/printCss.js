@@ -50,3 +50,14 @@ export const PF_SEGMENT_CSS = `.pf-b { font-weight: 700; }
 .pf-seg.pf-wrapped { height: auto; overflow: visible; white-space: normal; }
 .pf-seg.pf-wrapped .pf-val { flex: 0 1 auto; min-width: 0; }
 `;
+
+/**
+ * Opt-in (S `overlay`, leave form only — the off-site form does not include
+ * it): the value is written ON an unbroken dot run, no mask, its baseline
+ * lifted by --pf-lift so lower vowels and descenders clear the dots. The
+ * segment does not clip, so tone marks above the lifted line are not cut.
+ */
+export const PF_OVERLAY_CSS = `.pf-seg-over { position: relative; overflow: visible; }
+.pf-over { position: absolute; left: 0; right: 0; top: calc(-1 * var(--pf-lift, 0pt)); height: var(--lh); padding: 0 3pt; white-space: nowrap; }
+.pf-over-c { text-align: center; }
+`;

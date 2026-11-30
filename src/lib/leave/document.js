@@ -7,7 +7,7 @@ import Employee from "@/models/Employee";
 import Department from "@/models/Department";
 import { canSeeLeaveDocument } from "@/lib/rbac/leaveScope";
 import { getOwnEmployee } from "@/lib/rbac/scopeQueries";
-import { FORM_CATEGORIES } from "@/lib/leaveRules";
+import { FORM_CATEGORIES, approverMode } from "@/lib/leaveRules";
 import { EMPLOYEE_NAME_FIELDS, employeeDisplayName, employeeFullNameTh } from "@/lib/employeeName";
 import { HOURS_PER_DAY, dateKeyOf } from "@/lib/leave/countLeave";
 import { LeaveError } from "@/lib/leave/requests";
@@ -44,6 +44,22 @@ export function leaveCode(leave) {
  * by the type's round-39 form category, never by its Thai name.
  */
 export const formRowOf = (category) => (FORM_CATEGORIES.includes(category) && category !== "other" ? category : "other");
+
+/**
+ * Round-44 ruling: an employee with ONE approver — only approver (1) set, or
+ * (1) and (2) the same person (approverMode "single" on the leave's approver
+ * snapshot) — has nobody to acknowledge (round 41 creates no ack task and
+ * sends no ack email), so on QF-HRD-001 box 2 mirrors box 1: ticked รับทราบ,
+ * the same signature, name and date. Only once step 1 is APPROVED (returned
+ * or pending → box 2 stays empty); never for auto-approve. Render-time only:
+ * nothing is written to the leave. Two different approvers: box 2 is filled
+ * by the real acknowledgement alone.
+ */
+export function singleApproverMirrorsBox2(leave) {
+  if (!leave || leave.autoApproved || leave.step1?.auto) return false;
+  if (approverMode(leave.approver1Id, leave.approver2Id) !== "single") return false;
+  return leave.step1?.decision === "approved";
+}
 
 const step = (s) => (s ? { name: s.name || "", at: iso(s.at), signature: s.signature || "", note: s.note || "", decision: s.decision || null, role: s.role || null, auto: !!s.auto, selfApproved: !!s.selfApproved } : null);
 
@@ -110,6 +126,8 @@ export async function leaveDocument(session, id) {
   const submits = (leave.history || []).filter((h) => h.action === "submitted" || h.action === "resubmitted");
   const isOwner = !!ownEmp && str(ownEmp._id) === str(leave.employeeId);
   const stats = leave.hrStats?.length ? leave.hrStats : await fiscalYearStats(leave);
+  const realAck = !!(leave.step1Ack?.at && leave.step1Ack?.employeeId);
+  const mirrored = singleApproverMirrorsBox2(leave);
 
   return {
     _id: str(leave._id),
@@ -162,7 +180,8 @@ export async function leaveDocument(session, id) {
       employeeSignature: leave.employeeSignature || "",
       autoApproved: !!leave.autoApproved,
       step1: step(leave.step1),
-      ack: leave.step1Ack?.at && leave.step1Ack?.employeeId ? step(leave.step1Ack) : null,
+      ack: realAck ? step(leave.step1Ack) : mirrored ? step(leave.step1) : null,
+      ackMirrored: !realAck && mirrored,
       hr: step(leave.hrStep),
       stats,
       watermark: leave.status === "cancelled" ? "ยกเลิกแล้ว" : leave.status === "cancel_requested" ? "ขอยกเลิก" : null,

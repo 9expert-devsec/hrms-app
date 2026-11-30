@@ -5,7 +5,8 @@
  *
  *   shrinkValues  every [data-fit] value that does not fit its dots shrinks
  *                 in 0.25-pt steps down to 11 pt (or `minPt`); only below
- *                 that may it wrap (data-fit-pt / data-fit-wrapped report it)
+ *                 that may it wrap (data-fit-pt / data-fit-wrapped report it);
+ *                 an opt-in overlay value (data-fit="over") never wraps
  *   trimLeaders   typed-period leaders trimmed to the whole dots that fit
  *   fitPreview    the on-screen zoom (--pf-fit) so a sheet fits the width
  *   hasAngsana    does Angsana New actually render here?
@@ -57,6 +58,10 @@ export function trimLeaders(root = document) {
  */
 export function shrinkValues(root = document, { minPt = MIN_PT } = {}) {
   for (const el of root.querySelectorAll("[data-fit]")) {
+    if (el.dataset.fit === "over") {
+      shrinkOverlay(el, minPt);
+      continue;
+    }
     const block = el.dataset.fit === "block";
     const box = block ? el.querySelector(".pf-ruled-text") : el;
     // Only the value shrinks (an inline span), so the line keeps its baseline.
@@ -81,6 +86,32 @@ export function shrinkValues(root = document, { minPt = MIN_PT } = {}) {
       el.closest(".pf-row")?.classList.add("pf-wrapped");
     }
   }
+}
+
+/**
+ * An overlay value (S `overlay`, data-fit="over" — the leave form only; the
+ * off-site form has none, so its path above is unchanged) is written on its
+ * dots and must neither wrap nor run past the segment: it shrinks in 0.25-pt
+ * steps to `minPt`, and past that keeps shrinking until it fits
+ * (data-fit-tight). Measured at zoom 1 (the caller resets --pf-fit first).
+ */
+function shrinkOverlay(el, minPt) {
+  const box = el.querySelector(".pf-over");
+  const text = box?.querySelector(".pf-vt");
+  delete el.dataset.fitPt;
+  delete el.dataset.fitTight;
+  if (!box || !text) return;
+  text.style.fontSize = "";
+  const base = parseFloat(el.dataset.basePt || "14");
+  const pad = parseFloat(getComputedStyle(box).paddingLeft) + parseFloat(getComputedStyle(box).paddingRight);
+  const overflowing = () => text.getBoundingClientRect().width > box.clientWidth - pad + 0.5;
+  let size = base;
+  while (overflowing() && size > 1) {
+    size = Math.max(1, size - STEP_PT);
+    text.style.fontSize = `${size}pt`;
+  }
+  if (size < base) el.dataset.fitPt = String(size);
+  if (size < Math.min(minPt, base)) el.dataset.fitTight = "1";
 }
 
 /** Does Angsana New actually render here? (fonts.check alone is true for any system family name.) */

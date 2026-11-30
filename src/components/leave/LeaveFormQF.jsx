@@ -13,17 +13,26 @@
  * 16-pt line box — in Chromium with Angsana New its baseline sits 10.5 pt
  * below the box top (BL). Dot runs follow the original's dotted cell borders.
  *
- * Box mapping (round 42, unchanged):
+ * Fill-ins (round 44) are written ON their dotted line, like ink on paper:
+ * the dots run unbroken end to end (S `overlay`) and the value's baseline is
+ * lifted LIFT pt so Thai lower vowels clear the dots — measured in Angsana
+ * New 11.9 pt in Chromium: ู reaches 2.48 pt below the baseline (ุ 2.17,
+ * ฺ 1.65, ฐ/ญ 2.17, ฎ 2.40) and a dot's ink rises 0.75 pt above it, so
+ * 2.48 + 0.75 = 3.23 pt touches; 3.5 pt leaves ≈ 0.27 pt clear.
+ *
+ * Box mapping (round 42; round 44 single-approver ruling):
  *   1. ความคิดเห็นหัวหน้างาน — the step-1 decider (approver 1 or 2), or
  *      "อนุมัติอัตโนมัติ — ไม่มีผู้บังคับบัญชา" for an auto-approve employee
- *   2. สำหรับผู้จัดการแผนก — the acknowledger, ticked only once acknowledged
+ *   2. สำหรับผู้จัดการแผนก — the acknowledger, ticked only once acknowledged;
+ *      with ONE approver, box 1's approval mirrored (form.ackMirrored —
+ *      lib/leave/document.js singleApproverMirrorsBox2)
  *   สำหรับแผนกทรัพยากรบุคคล — the HR signer (+ "(อนุมัติตนเอง)")
  * A step not done yet stays blank, like an unfilled paper form.
  */
 import { formatLeaveAmount } from "@/lib/leave/format";
 import { dateKeyOf } from "@/lib/leave/countLeave";
 import { DOT_FILL, pt, Box, Stops, L, Icon, S } from "../print/Segment";
-import { PF_PAGE_CSS, PF_SEGMENT_CSS, PF_WATERMARK_CSS } from "../print/printCss";
+import { PF_OVERLAY_CSS, PF_PAGE_CSS, PF_SEGMENT_CSS, PF_WATERMARK_CSS } from "../print/printCss";
 
 const MONTHS_LONG = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
@@ -107,7 +116,7 @@ const NameRow = ({ y, from, to, name }) => (
     <L at={from} to={from + 4}>
       (
     </L>
-    <S at={from + 4} to={to - 4} base={BASE_PT} center>
+    <S overlay at={from + 4} to={to - 4} base={BASE_PT} center>
       {name}
     </S>
     <L at={to - 4}>)</L>
@@ -154,7 +163,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
           <L at={377.5} to={416.9}>
             วันที่แจ้งลา
           </L>
-          <S at={416.9} to={533.6} base={BASE_PT} center>
+          <S overlay at={416.9} to={533.6} base={BASE_PT} center>
             {longDate(f.submittedAt)}
           </S>
         </Row>
@@ -162,7 +171,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
           <L at={26.3} to={48.9}>
             <b>เรื่อง</b>
           </L>
-          <S at={48.9} to={296.7} base={BASE_PT}>
+          <S overlay at={48.9} to={296.7} base={BASE_PT}>
             {f.subject}
           </S>
         </Row>
@@ -170,7 +179,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
           <L at={26.3} to={48.9}>
             <b>เรียน</b>
           </L>
-          <S at={48.9} to={296.7} base={BASE_PT}>
+          <S overlay at={48.9} to={296.7} base={BASE_PT}>
             {f.addressedTo}
           </S>
         </Row>
@@ -178,13 +187,13 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
           <L at={49.7} to={82.7}>
             ข้าพเจ้า
           </L>
-          <S at={82.7} to={360.5} base={BASE_PT}>
+          <S overlay at={82.7} to={360.5} base={BASE_PT}>
             {f.employeeName}
           </S>
           <L at={362.0} to={395.0}>
             ตำแหน่ง
           </L>
-          <S at={395.0} to={533.6} base={BASE_PT}>
+          <S overlay at={395.0} to={533.6} base={BASE_PT}>
             {f.position}
           </S>
         </Row>
@@ -192,7 +201,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
           <L at={26.3} to={48.9}>
             แผนก
           </L>
-          <S at={48.9} to={533.6} base={BASE_PT}>
+          <S overlay at={48.9} to={533.6} base={BASE_PT}>
             {f.department}
           </S>
         </Row>
@@ -208,7 +217,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
             <L at={84.3} to={143.1}>
               {r.label}
             </L>
-            <S at={143.1} to={533.6} base={BASE_PT}>
+            <S overlay at={143.1} to={533.6} base={BASE_PT}>
               {row === r.key ? reasonText : ""}
             </S>
           </Row>
@@ -218,25 +227,25 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
           <L at={49.5} to={82.7}>
             ตั้งแต่วันที่
           </L>
-          <S at={82.7} to={192.5} base={BASE_PT} center>
+          <S overlay at={82.7} to={192.5} base={BASE_PT} center>
             {shortDate(f.startDate)}
           </S>
           <L at={194.3} to={227.3}>
             ถึงวันที่
           </L>
-          <S at={227.3} to={308.4} base={BASE_PT} center>
+          <S overlay at={227.3} to={308.4} base={BASE_PT} center>
             {shortDate(f.endDate)}
           </S>
           <L at={320.2} to={360.4}>
             ตั้งแต่เวลา
           </L>
-          <S at={360.4} to={416.0} base={BASE_PT} center>
+          <S overlay at={360.4} to={416.0} base={BASE_PT} center>
             {timeText(f)}
           </S>
           <L at={418.1} to={443.9}>
             จำนวน
           </L>
-          <S at={443.9} to={498.3} base={BASE_PT} center>
+          <S overlay at={443.9} to={498.3} base={BASE_PT} center>
             {amt(f.totalHours, f.unit)}
           </S>
           <L at={498.7}>ชั่วโมง/วัน</L>
@@ -257,13 +266,13 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
           <L at={282.8} to={360.4}>
             ครั้งล่าสุดตั้งแต่วันที่
           </L>
-          <S at={360.4} to={416.0} base={BASE_PT} center>
+          <S overlay at={360.4} to={416.0} base={BASE_PT} center>
             {ll ? shortDate(ll.startDate) : ""}
           </S>
           <L at={418.1} to={443.9}>
             ถึงวันที่
           </L>
-          <S at={443.9} to={533.6} base={BASE_PT} center>
+          <S overlay at={443.9} to={533.6} base={BASE_PT} center>
             {ll ? shortDate(ll.endDate) : ""}
           </S>
         </Row>
@@ -271,13 +280,13 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
           <L at={26.3} to={48.9}>
             จำนวน
           </L>
-          <S at={48.9} to={143.8} base={BASE_PT} center>
+          <S overlay at={48.9} to={143.8} base={BASE_PT} center>
             {ll ? amt(ll.totalHours, ll.unit) : ""}
           </S>
           <L at={144.7} to={297.6}>
             ชั่วโมง/วัน ระหว่างลาจะติดต่อข้าพเจ้าได้ที่
           </L>
-          <S at={297.6} to={533.6} base={BASE_PT}>
+          <S overlay at={297.6} to={533.6} base={BASE_PT}>
             {f.contact}
           </S>
         </Row>
@@ -322,7 +331,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
                 <L at={119.8} to={143.6}>
                   เหตุผล
                 </L>
-                <S at={143.6} to={278.9} base={BASE_PT}>
+                <S overlay at={143.6} to={278.9} base={BASE_PT}>
                   {s1Decided ? s1.note : ""}
                 </S>
               </Row>
@@ -335,7 +344,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
                 <L at={126.4} to={144.7}>
                   วันที่
                 </L>
-                <S at={144.7} to={251.0} base={BASE_PT} center>
+                <S overlay at={144.7} to={251.0} base={BASE_PT} center>
                   {s1Decided ? slashDate(s1.at) : ""}
                 </S>
               </Row>
@@ -344,7 +353,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
         </div>
 
         {/* Box 2 — สำหรับผู้จัดการแผนก (the acknowledger, once acknowledged) */}
-        <div data-testid="box2">
+        <div data-testid="box2" data-mirrored={f.ackMirrored ? "1" : "0"}>
           <T x={418.1} y={509.7}>
             2. สำหรับผู้จัดการแผนก
           </T>
@@ -365,7 +374,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
                 <L at={396.1} to={415.1}>
                   วันที่
                 </L>
-                <S at={415.1} to={517.5} base={BASE_PT} center>
+                <S overlay at={415.1} to={517.5} base={BASE_PT} center>
                   {f.ack ? slashDate(f.ack.at) : ""}
                 </S>
               </Row>
@@ -428,7 +437,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
             <L at={393.2} to={416.9}>
               เหตุผล
             </L>
-            <S at={416.9} to={547.8} base={BASE_PT}>
+            <S overlay at={416.9} to={547.8} base={BASE_PT}>
               {hr ? hr.note : ""}
             </S>
           </Row>
@@ -449,7 +458,7 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
             <L at={418.1} to={433.2}>
               วันที่
             </L>
-            <S at={433.2} to={524.1} base={BASE_PT} center>
+            <S overlay at={433.2} to={524.1} base={BASE_PT} center>
               {hr ? slashDate(hr.at) : ""}
             </S>
           </Row>
@@ -481,6 +490,8 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
 const TH_BL = 7.5; // 8.5 pt bold in an 11-pt box
 const NOTE_BL = 9; // 10.2 pt bold in a 14-pt box
 const SELF_BL = 7.9; // 9 pt in a 12-pt box
+/** Fill-in values sit this far above their dots' baseline (see the header). */
+const LIFT = 3.5;
 
 /**
  * The leave form's CSS: the shared print system (components/print/printCss.js)
@@ -488,8 +499,8 @@ const SELF_BL = 7.9; // 9 pt in a 12-pt box
  * only the sheet shows (the print page has no shell); colours print exactly.
  */
 export const LEAVE_PRINT_CSS = `
-${PF_PAGE_CSS}${PF_SEGMENT_CSS}${PF_WATERMARK_CSS}@font-face { font-family: "PF Cordia"; src: local("Cordia New"), local("CordiaNew"); font-weight: 400; font-style: normal; }
-.lf-doc { --lh: 16pt; font-size: 11.9pt; }
+${PF_PAGE_CSS}${PF_SEGMENT_CSS}${PF_OVERLAY_CSS}${PF_WATERMARK_CSS}@font-face { font-family: "PF Cordia"; src: local("Cordia New"), local("CordiaNew"); font-weight: 400; font-style: normal; }
+.lf-doc { --lh: 16pt; --pf-lift: ${LIFT}pt; font-size: 11.9pt; }
 .lf-doc h1, .lf-doc td, .lf-doc th { font-family: inherit; }
 .lf-doc b, .lf-b { font-weight: 700; }
 .lf-u { text-decoration: underline; text-underline-offset: 1.5pt; text-decoration-thickness: 0.4pt; }
