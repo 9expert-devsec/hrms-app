@@ -24,7 +24,8 @@
  * segment; a value replaces the dots (3-pt gap, the value, 3-pt gap, dots to
  * the segment's end) so no dot ever runs under the text.
  */
-import { Children, cloneElement } from "react";
+import { DOT_FILL, pt, Box, Stops as StopsAt, L, Icon, S } from "../print/Segment";
+import { PF_PAGE_CSS, PF_SEGMENT_CSS, PF_WATERMARK_CSS } from "../print/printCss";
 import { SELF_APPROVAL_LABEL, TRAVEL_MODES, formatBaht, formatDateLongTh, normalizeTravelModes, workDateParts } from "@/lib/offsiteRules";
 import { OFFSITE_REGULATIONS } from "@/lib/offsiteRegulations";
 
@@ -57,23 +58,10 @@ const SIGN_COLUMNS = [
   { step: 3, title: "ฝ่ายบุคคล", dots: 124.7 },
 ];
 
-// Leaders are typed periods, like Word's: rendered long and clipped, then trimmed to whole dots by PrintFit.
-const DOT_FILL = ".".repeat(240);
-
-/** pt with at most 2 decimals. */
-const pt = (n) => `${+n.toFixed(2)}pt`;
+// DOT_FILL, pt, Box, Stops, L, Icon and S are shared with the leave form (components/print/Segment.jsx).
 
 /** Times as written on the form: "09:00" → "09.00". */
 const dotTime = (t) => String(t || "").replace(":", ".");
-
-function Box({ checked }) {
-  return (
-    <svg width="10.1pt" height="10.1pt" viewBox="0 0 12 12" aria-hidden="true" className="pf-box">
-      <rect x="0.5" y="0.5" width="11" height="11" fill="#fff" stroke="#000" strokeWidth="0.9" />
-      {checked && <path d="M2.6 6.2 L5 8.7 L9.6 3.3" fill="none" stroke="#000" strokeWidth="1.4" />}
-    </svg>
-  );
-}
 
 function Radio({ checked }) {
   return (
@@ -84,59 +72,8 @@ function Radio({ checked }) {
   );
 }
 
-/**
- * One line of fixed tab stops, like the Word original: each child starts at
- * page x `at` (pt) and, unless it is the last, ends at `to`. `base` = page x
- * of the container's left edge.
- */
-function Stops({ base = BODY_X, children }) {
-  let cursor = base;
-  return (
-    <div className="pf-row">
-      {Children.toArray(children).map((child) => {
-        const { at, to } = child.props;
-        const style = { marginLeft: pt(at - cursor), ...(to != null && { flex: `0 0 ${pt(to - at)}` }) };
-        cursor = to ?? at;
-        return cloneElement(child, { style });
-      })}
-    </div>
-  );
-}
-
-/** A label (or any fixed text) at a tab stop. */
-const L = ({ children, style }) => (
-  <span className="pf-l" style={style}>
-    {children}
-  </span>
-);
-
-/** A box / radio mark at a tab stop. */
-const Icon = ({ children, style }) => (
-  <span className="pf-icon" style={style}>
-    {children}
-  </span>
-);
-
-/**
- * A dotted fill-in from `at` to `to`. Empty: dots end to end. With a value:
- * 3-pt gap, the value, 3-pt gap, dots to the end — or, `center`ed, dots on
- * both sides of it. PrintFit shrinks a value that does not fit, then lets it
- * wrap.
- */
-function S({ children, style, base = 14, center = false }) {
-  const has = children != null && children !== "" && children !== false;
-  return (
-    <span className="pf-seg" style={style} data-fit="line" data-base-pt={base}>
-      {has && center && <span className="pf-dots pf-dots-l">{DOT_FILL}</span>}
-      {has && (
-        <span className="pf-val">
-          <span className="pf-vt">{children}</span>
-        </span>
-      )}
-      <span className="pf-dots">{DOT_FILL}</span>
-    </span>
-  );
-}
+/** The shared tab-stop row, starting at the text block's left edge unless told otherwise. */
+const Stops = ({ base = BODY_X, children }) => <StopsAt base={base}>{children}</StopsAt>;
 
 /**
  * A label and free text over `rows` dotted lines that end at page x `to`;
@@ -499,21 +436,7 @@ export default function OffsitePrintForm({ r, printedAt }) {
  * avoided — Chrome prints them as faint shadings or flattens them to bitmaps.
  */
 export const PRINT_CSS = `
-@font-face { font-family: "PF Angsana"; src: local("Angsana New"), local("AngsanaNew"); font-weight: 400; font-style: normal; }
-@font-face { font-family: "PF Angsana"; src: local("Angsana New Bold"), local("AngsanaNew-Bold"); font-weight: 700; font-style: normal; }
-@page { size: A4 portrait; margin: 0; }
-.pf-screen { background: #D1D5DB; min-height: 100dvh; padding: 16px 0 40px; }
-.pf-toolbar { width: 595.28pt; max-width: calc(100vw - 32px); margin: 0 auto 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; }
-.pf-font-note { width: 595.28pt; max-width: calc(100vw - 32px); margin: 0 auto 12px; padding: 8px 12px; border-radius: 8px; background: #FEF3C7; color: #92400E; font-size: 13px; }
-.pf-doc {
-  --lh: 18.92pt;
-  font-family: "PF Angsana", "Angsana New", "AngsanaUPC", "Sarabun", serif;
-  color: #000; font-size: 14pt; line-height: var(--lh); font-weight: 400;
-}
-.pf-sheet { position: relative; width: 595.28pt; height: 841.89pt; margin: 0 auto 12px; background: #fff; overflow: hidden; box-shadow: 0 4px 24px rgba(13,27,42,.18); }
-/* Phones: the preview is scaled to the screen width (PrintFit sets --pf-fit after measuring); print is always 100 %. */
-@media screen { .pf-doc { zoom: var(--pf-fit, 1); } }
-.pf-logo { position: absolute; left: 39.8pt; top: 33.4pt; width: 146.2pt; height: 51.8pt; object-fit: contain; }
+${PF_PAGE_CSS}.pf-logo { position: absolute; left: 39.8pt; top: 33.4pt; width: 146.2pt; height: 51.8pt; object-fit: contain; }
 .pf-docno, .pf-printed { position: absolute; right: 57.28pt; font-size: 9pt; line-height: 11pt; color: #777; white-space: nowrap; }
 .pf-docno { top: 53.8pt; }
 .pf-printed { bottom: 9pt; }
@@ -521,23 +444,7 @@ export const PRINT_CSS = `
 /* The app's base layer gives headings / cells their own fonts — the form uses one. */
 .pf-doc h1, .pf-doc h2, .pf-doc h3, .pf-doc li, .pf-doc td, .pf-doc th { font-family: inherit; }
 .pf-body { position: absolute; left: 57.6pt; top: 114.95pt; width: 480.4pt; }
-.pf-b { font-weight: 700; }
-.pf-line { margin: 0; line-height: var(--lh); }
-.pf-row { display: flex; height: var(--lh); white-space: nowrap; }
-.pf-row.pf-wrapped { height: auto; align-items: flex-start; }
-.pf-l { flex: none; min-width: 0; white-space: pre; }
-.pf-icon { flex: none; min-width: 0; height: var(--lh); }
-.pf-box { display: block; margin: 2.55pt 0 0 1.2pt; }
-.pf-radio { display: block; margin: 1.6pt 0 0 -0.1pt; }
-.pf-seg { display: flex; min-width: 0; height: var(--lh); overflow: hidden; white-space: nowrap; }
-.pf-val { flex: none; padding: 0 3pt; }
-.pf-dots, .pf-ruled-dots, .pf-sign-dots, .pf-sig-dots { overflow: hidden; white-space: nowrap; }
-.pf-dots { flex: 1 1 0; min-width: 0; align-self: flex-end; height: var(--lh); }
-/* Centred value: the left run hugs the value's 3-pt gap, the right run starts after it. */
-.pf-dots-l { text-align: right; }
-.pf-seg.pf-wrapped { height: auto; overflow: visible; white-space: normal; }
-.pf-seg.pf-wrapped .pf-val { flex: 0 1 auto; min-width: 0; }
-/*
+${PF_SEGMENT_CSS}/*
  * Signatures sit ON the dotted line, over unbroken dots, in their stored
  * colours. PrintFit makes the background transparent, crops to the ink, sizes
  * it (printSignatures SIG_BOX) and sets its top so the ink rests on the dot
@@ -581,8 +488,7 @@ export const PRINT_CSS = `
 .pf-hr { --lh: 16.4pt;
   width: 481.3pt; height: 132.1pt; margin-top: 11.2pt; border: 0.5pt solid #000; box-sizing: border-box;
   padding-top: 1pt; font-size: 12pt; line-height: var(--lh); }
-.pf-watermark { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; font-size: 72pt; font-weight: 700; color: rgba(220, 38, 38, 0.13); transform: rotate(-32deg); white-space: nowrap; z-index: 5; }
-.pf-p2 { position: absolute; left: 57.6pt; top: 46.15pt; width: 480.4pt; }
+${PF_WATERMARK_CSS}.pf-p2 { position: absolute; left: 57.6pt; top: 46.15pt; width: 480.4pt; }
 .pf-p2-line { position: relative; height: var(--lh); white-space: pre; }
 .pf-p2-at { position: absolute; top: 0; }
 @media print {

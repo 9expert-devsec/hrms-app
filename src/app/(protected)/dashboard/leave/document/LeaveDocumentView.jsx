@@ -1,27 +1,25 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Printer, Undo2, X } from "lucide-react";
 import { BTN_PRIMARY, FOCUS, LINE, MUTED, NAVY, SLATE } from "../../../../../components/hr/hrUi";
-import LeaveFormQF, { LEAVE_FORM_CSS } from "../../../../../components/leave/LeaveFormQF";
+import LeaveFormQF, { LEAVE_PRINT_CSS } from "../../../../../components/leave/LeaveFormQF";
+import LeavePrintFit from "../../../../../components/leave/LeavePrintFit";
 import CancelRequestDialog from "../../../../../components/leave/CancelRequestDialog";
 import { STATUS_CHIPS } from "@/lib/leave/flow";
 import { formatLeaveAmount, thaiDateRange, thaiDateTime } from "@/lib/leave/format";
 
-const PAPER_W = 794;
-const PAPER_H = 1123;
 const GREEN = "#15803D";
 const RED = "#B91C1C";
 const BTN_REJECT = `inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#F87171] bg-white px-4 text-[14px] font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEF2F2] disabled:opacity-50 ${FOCUS}`;
 
 /**
- * เอกสารการลา — one leave: the QF-HRD-001 form on a "paper" (scaled down to
- * the column on narrow screens) and the status panel. Printing uses the
- * browser's print dialog ("Save as PDF"), the same as the off-site form; a
- * second copy of the form is portalled to <body> and is the only thing that
- * prints (LEAVE_FORM_CSS).
+ * เอกสารการลา — one leave: the QF-HRD-001 sheet (the same sheet the print
+ * page prints, zoomed to the column by LeavePrintFit) and the status panel.
+ * "พิมพ์ / บันทึก PDF" opens the print page (/dashboard/leave/[id]/print),
+ * like the off-site form's print page: the browser's print dialog there
+ * prints that sheet alone ("Save as PDF").
  */
 export default function LeaveDocumentView({ doc, onChanged }) {
   const f = doc.form;
@@ -29,39 +27,11 @@ export default function LeaveDocumentView({ doc, onChanged }) {
   const returnText = formatLeaveAmount(doc.cancelReturnHours, { hoursPerDay: doc.hoursPerDay });
   const chip = STATUS_CHIPS[doc.status] || { label: doc.status, bg: "#EEF2F7", color: "#475569" };
   const [cancelOpen, setCancelOpen] = useState(false);
-
-  // Scale the paper to its column (no sideways scroll on phones).
-  const boxRef = useRef(null);
-  const [scale, setScale] = useState(1);
-  useLayoutEffect(() => {
-    const el = boxRef.current;
-    if (!el) return undefined;
-    const fit = () => setScale(Math.min(1, el.clientWidth / PAPER_W));
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  // The print copy lives directly under <body>.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-
-  const print = () => {
-    // File-name hint for "Save as PDF": the page title becomes the default name.
-    const prev = document.title;
-    document.title = `ใบลา ${doc.code}`;
-    const restore = () => {
-      document.title = prev;
-      window.removeEventListener("afterprint", restore);
-    };
-    window.addEventListener("afterprint", restore);
-    window.print();
-  };
+  const paperRef = useRef(null);
 
   return (
     <div className="mx-auto max-w-[1180px]" data-testid="leave-document">
-      <style>{LEAVE_FORM_CSS}</style>
+      <style>{LEAVE_PRINT_CSS}</style>
       <div className="mb-4">
         <p className="text-[12px]" style={{ color: SLATE }}>
           <Link href="/dashboard/leave/document" className="hover:underline">การลา</Link> › เอกสารการลา
@@ -70,15 +40,10 @@ export default function LeaveDocumentView({ doc, onChanged }) {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_296px] lg:items-start">
-        {/* Paper */}
-        <div ref={boxRef} className="order-2 min-w-0 lg:order-1">
-          <div style={{ width: PAPER_W * scale, height: PAPER_H * scale }} className="mx-auto">
-            <div
-              style={{ width: PAPER_W, height: PAPER_H, transform: `scale(${scale})`, transformOrigin: "top left", border: `1px solid ${LINE}`, borderRadius: 4, boxShadow: "0 4px 18px rgba(13,27,42,0.10)", overflow: "hidden", background: "#fff" }}
-            >
-              <LeaveFormQF form={f} hoursPerDay={doc.hoursPerDay} />
-            </div>
-          </div>
+        {/* The sheet, zoomed to this column (--pf-fit on this element) */}
+        <div ref={paperRef} className="order-2 min-w-0 lg:order-1" data-testid="document-paper">
+          <LeavePrintFit fitTo={paperRef} version={`${doc.status}-${doc.revision}-${doc.form.ack ? 1 : 0}`} />
+          <LeaveFormQF form={f} hoursPerDay={doc.hoursPerDay} />
         </div>
 
         {/* Panel */}
@@ -106,9 +71,9 @@ export default function LeaveDocumentView({ doc, onChanged }) {
           <hr className="my-4" style={{ borderColor: LINE }} />
 
           <div className="space-y-2.5">
-            <button type="button" onClick={print} className={`${BTN_PRIMARY} w-full`} data-testid="document-print">
+            <Link href={`/dashboard/leave/${doc._id}/print`} className={`${BTN_PRIMARY} w-full`} data-testid="document-print">
               <Printer size={16} /> พิมพ์ / บันทึก PDF
-            </button>
+            </Link>
             {doc.canRequestCancel && (
               <button type="button" onClick={() => setCancelOpen(true)} className={BTN_REJECT} data-testid="document-cancel">
                 <Undo2 size={16} /> ขอยกเลิกใบลา
@@ -132,14 +97,6 @@ export default function LeaveDocumentView({ doc, onChanged }) {
           onDone={onChanged}
         />
       )}
-
-      {mounted &&
-        createPortal(
-          <div className="lf-print-portal" aria-hidden="true">
-            <LeaveFormQF form={f} hoursPerDay={doc.hoursPerDay} testid="leave-form-print" />
-          </div>,
-          document.body
-        )}
     </div>
   );
 }

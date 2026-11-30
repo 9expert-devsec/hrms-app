@@ -72,6 +72,17 @@ export function canOpenEmailLog(user) {
 const EMAIL_LOG_RE = /^\/dashboard\/offsite\/all\/email-log\/?$/;
 
 /**
+ * The printable leave form (/dashboard/leave/<id>/print, round 43): any
+ * signed-in user (every role has `dashboard`) or a leave-document opener —
+ * the same gate as GET /api/leave/[id]; the page then applies the per-leave
+ * rule (lib/leave/document.js → canSeeLeaveDocument) and 404s anyone else.
+ */
+export function canOpenLeavePrint(user) {
+  return canAccess(user, "dashboard") || canOpenLeaveDocument(user);
+}
+const LEAVE_PRINT_RE = /^\/dashboard\/leave\/[^/]+\/print\/?$/;
+
+/**
  * The printable off-site form (/dashboard/offsite/<id>/print) sits under the
  * offsite_self prefix but is also HR's: offsite_self OR offsite_hr may open
  * the page; lib/offsite.js getPrintable then decides per request.
@@ -86,5 +97,6 @@ const OFFSITE_PRINT_RE = /^\/dashboard\/offsite\/[^/]+\/print\/?$/;
 export function canAccessPath(user, pathname) {
   if (OFFSITE_PRINT_RE.test(pathname || "")) return OFFSITE_PRINT_PAGES.some((key) => canAccess(user, key));
   if (EMAIL_LOG_RE.test(pathname || "")) return canOpenEmailLog(user);
+  if (LEAVE_PRINT_RE.test(pathname || "")) return canOpenLeavePrint(user);
   return canOpenPage(user, resolvePageKey(pathname));
 }

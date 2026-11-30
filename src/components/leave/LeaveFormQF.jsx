@@ -1,35 +1,61 @@
 /* eslint-disable @next/next/no-img-element */
 /**
- * ใบแจ้งการลาป่วย ลากิจ และลาพักร้อน — paper form QF-HRD-001 REV.03, one A4
- * sheet (794 × 1123 px at 96 dpi), used on screen AND in print (the same
- * markup; LEAVE_FORM_CSS). Pure: no hooks, no fetching — `form` is
- * lib/leave/document.js leaveDocument().form.
+ * ใบแจ้งการลาป่วย ลากิจ และลาพักร้อน — paper form QF-HRD-001 REV.03 on the
+ * off-site print system (components/print/*): one exact A4 sheet in pt,
+ * Angsana New from the machine, typed-dot fill-ins, values shrunk to fit
+ * (LeavePrintFit). Server-renderable (no hooks); `form` is
+ * lib/leave/document.js leaveDocument().form. Used on the document page
+ * (zoomed to its column) and on the print page (/dashboard/leave/[id]/print).
  *
- * Box mapping:
+ * Positions are the original's (leave_form_New_CI_REV.03, Excel export,
+ * A4 595.32 × 841.92 pt), measured from its PDF: every y below is a text
+ * BASELINE in pt from the top, every x a left edge in pt. Body 11.9 pt in a
+ * 16-pt line box — in Chromium with Angsana New its baseline sits 10.5 pt
+ * below the box top (BL). Dot runs follow the original's dotted cell borders.
+ *
+ * Box mapping (round 42, unchanged):
  *   1. ความคิดเห็นหัวหน้างาน — the step-1 decider (approver 1 or 2), or
  *      "อนุมัติอัตโนมัติ — ไม่มีผู้บังคับบัญชา" for an auto-approve employee
  *   2. สำหรับผู้จัดการแผนก — the acknowledger, ticked only once acknowledged
  *   สำหรับแผนกทรัพยากรบุคคล — the HR signer (+ "(อนุมัติตนเอง)")
- * A step not done yet stays blank, like an unfilled paper form. Signatures
- * are the stored PNGs in their stored colours, sitting above their dotted line.
+ * A step not done yet stays blank, like an unfilled paper form.
  */
 import { formatLeaveAmount } from "@/lib/leave/format";
 import { dateKeyOf } from "@/lib/leave/countLeave";
+import { DOT_FILL, pt, Box, Stops, L, Icon, S } from "../print/Segment";
+import { PF_PAGE_CSS, PF_SEGMENT_CSS, PF_WATERMARK_CSS } from "../print/printCss";
 
 const MONTHS_LONG = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
-const ROWS = [
-  { key: "sick", label: "ลาป่วย" },
-  { key: "personal", label: "ลากิจ" },
-  { key: "annual", label: "ลาพักร้อน" },
-  { key: "other", label: "อื่นๆ" },
+
+/** Baseline below the top of a 16-pt line box, Angsana New 11.9 pt. */
+const BL = 10.5;
+const BASE_PT = 11.9;
+
+// "ขอ" rows: baseline, form category.
+const TYPE_ROWS = [
+  { y: 270.3, key: "sick", label: "ลาป่วย" },
+  { y: 288.9, key: "personal", label: "ลากิจ" },
+  { y: 307.5, key: "annual", label: "ลาพักร้อน" },
+  { y: 326.1, key: "other", label: "อื่นๆ" },
 ];
+// "ข้าพเจ้าได้ ☐ลาป่วย ☐ลากิจ ☐ลาพักร้อน ☐ลาอื่น ๆ": box x, label x.
+const LAST_ROWS = [
+  { key: "sick", box: 69.9, label: 82.3, text: "ลาป่วย" },
+  { key: "personal", box: 113.7, label: 126.2, text: "ลากิจ" },
+  { key: "annual", box: 150.8, label: 165.2, text: "ลาพักร้อน" },
+  { key: "other", box: 205.4, label: 217.8, text: "ลาอื่น ๆ" },
+];
+// Stats table: column edges (x of each vertical rule) and row rules (y), from the original.
+const COLS = [24.4, 82.3, 142.7, 192.4, 269.5];
+const ROW_RULES = [653.3, 669.6, 685.9, 702.2, 719.3, 736.3];
 const STAT_ROWS = [
-  { key: "sick", label: "ลาป่วย" },
-  { key: "personal", label: "ลากิจ" },
-  { key: "annual", label: "ลาพักร้อน" },
-  { key: "other", label: "ลาอื่นๆ" },
+  { key: "sick", label: "ลาป่วย", y: 681.2 },
+  { key: "personal", label: "ลากิจ", y: 697.6 },
+  { key: "annual", label: "ลาพักร้อน", y: 714.2 },
+  { key: "other", label: "ลาอื่นๆ", y: 731.3 },
 ];
+const STAT_HEADERS = ["ลามาแล้ว (ชั่วโมง/วัน)", "ลาครั้งนี้ (ชั่วโมง/วัน)", "รวมวันลาสะสม(ชั่วโมง/วัน)"];
 
 const parts = (v) => {
   const k = dateKeyOf(v);
@@ -37,17 +63,17 @@ const parts = (v) => {
   const [y, m, d] = k.split("-").map(Number);
   return { y, m, d };
 };
-/** "19 พฤศจิกายน 2569" */
+/** "30 พฤศจิกายน 2569" */
 const longDate = (v) => {
   const p = parts(v);
   return p ? `${p.d} ${MONTHS_LONG[p.m - 1]} ${p.y + 543}` : "";
 };
-/** "3 ธ.ค. 2569" */
+/** "8 ธ.ค. 2569" */
 const shortDate = (v) => {
   const p = parts(v);
   return p ? `${p.d} ${MONTHS_SHORT[p.m - 1]} ${p.y + 543}` : "";
 };
-/** "19 / 11 / 2569" */
+/** "30 / 11 / 2569" */
 const slashDate = (v) => {
   const p = parts(v);
   return p ? `${p.d} / ${p.m} / ${p.y + 543}` : "";
@@ -59,305 +85,438 @@ function timeText(f) {
   return "เต็มวัน";
 }
 
-function Check({ on }) {
+/** One line of tab stops whose baseline is at page y `y`. */
+function Row({ y, children, ...rest }) {
   return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="lf-check">
-      <rect x="0.5" y="0.5" width="11" height="11" fill="#fff" stroke="#000" strokeWidth="1" />
-      {on && <path d="M2.4 6.2 L4.9 8.7 L9.7 3.2" fill="none" stroke="#000" strokeWidth="1.5" />}
-    </svg>
-  );
-}
-
-/** A value on a dotted underline; `w` = width in px (or flex when omitted). */
-function V({ children, w, center = false, className = "" }) {
-  return (
-    <span className={`lf-v ${w ? "" : "lf-grow"} ${center ? "lf-center" : ""} ${className}`} style={w ? { width: w } : undefined}>
-      {children}
-    </span>
-  );
-}
-
-/** "ลงชื่อ" + a signature above the dotted line. */
-function SignLine({ src, w = 200, testid }) {
-  return (
-    <div className="lf-row lf-sign">
-      <span>ลงชื่อ</span>
-      <span className="lf-v lf-sigline" style={{ width: w }} data-testid={testid}>
-        {src ? <img src={src} alt="" className="lf-sig" data-sig="1" /> : null}
-      </span>
+    <div className="lf-line" style={{ top: pt(y - BL) }} {...rest}>
+      <Stops base={0}>{children}</Stops>
     </div>
   );
 }
 
-const Name = ({ name, note }) => (
-  <div className="lf-name">
-    ( {name ? <span className="lf-name-v">{name}</span> : <span className="lf-name-blank" />} )
-    {note && <div className="lf-name-note">{note}</div>}
-  </div>
+/** Free text whose baseline is at page y `y`, left edge at x `x`. */
+const T = ({ x, y, children, className = "" }) => (
+  <span className={`lf-at ${className}`} style={{ left: pt(x), top: pt(y - BL) }}>
+    {children}
+  </span>
 );
 
-export default function LeaveFormQF({ form: f, hoursPerDay = 8, className = "", testid = "leave-form" }) {
+/** "( name )": the name centred on the dots between the parentheses. */
+const NameRow = ({ y, from, to, name }) => (
+  <Row y={y}>
+    <L at={from} to={from + 4}>
+      (
+    </L>
+    <S at={from + 4} to={to - 4} base={BASE_PT} center>
+      {name}
+    </S>
+    <L at={to - 4}>)</L>
+  </Row>
+);
+
+/**
+ * A signature ON its dotted line (from x `from` to `to`, baseline `y`): the
+ * dots run unbroken under it; printSignatures prepares and places the image
+ * (kind "leave": ≤ 110 × 28 pt — the off-site approvals' height).
+ */
+const Sign = ({ y, from, to, src, testid }) => (
+  <span className="lf-sig" style={{ left: pt(from), width: pt(to - from), top: pt(y - SIG_BASE) }} data-testid={testid}>
+    {src ? <img src={src} alt="" className="lf-sig-img" data-sig="leave" /> : null}
+    <span className="pf-sign-dots lf-sig-dots">{DOT_FILL}</span>
+  </span>
+);
+/** Baseline of a signature holder's dots, below the holder's top. */
+const SIG_BASE = 30.5;
+
+export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-form" }) {
   const amt = (h, unit) => formatLeaveAmount(h, { unit, hoursPerDay });
+  const stat = (h) => (h ? amt(h) : "–");
   const row = f.category;
   const reasonText = row === "other" ? `${f.typeName} — ${f.reason}` : f.reason;
   const s1 = f.step1;
-  const s1Decided = s1 && !s1.auto && (s1.decision === "approved" || s1.decision === "returned");
+  const s1Decided = !!s1 && !s1.auto && (s1.decision === "approved" || s1.decision === "returned");
   const hr = f.hr && (f.hr.decision === "approved" || f.hr.decision === "returned") ? f.hr : null;
   const stats = Object.fromEntries((f.stats || []).map((r) => [r.category, r]));
-  const stat = (h) => (h ? amt(h) : "–");
   const ll = f.lastLeave;
 
   return (
-    <div className={`lf-paper ${className}`} data-testid={testid} data-watermark={f.watermark || ""}>
-      {f.watermark && <div className="lf-watermark" aria-hidden="true">{f.watermark}</div>}
-
-      <div className="lf-head">
+    <div className="pf-doc lf-doc" data-testid={testid} data-watermark={f.watermark || ""}>
+      <article className="pf-sheet">
+        {f.watermark && (
+          <div className="pf-watermark" aria-hidden="true">
+            {f.watermark}
+          </div>
+        )}
         <img src="/brand/logo-blue-ink.png" alt="9Expert" className="lf-logo" />
-        <h1 className="lf-title">ใบแจ้งการลาป่วย ลากิจ และลาพักร้อน</h1>
-      </div>
+        <h1 className="lf-title" data-testid="lf-title">ใบแจ้งการลาป่วย ลากิจ และลาพักร้อน</h1>
 
-      <div className="lf-row lf-right">
-        <span>วันที่แจ้งลา</span>
-        <V w={180} center>{longDate(f.submittedAt)}</V>
-      </div>
+        <Row y={157.2}>
+          <L at={377.5} to={416.9}>
+            วันที่แจ้งลา
+          </L>
+          <S at={416.9} to={533.6} base={BASE_PT} center>
+            {longDate(f.submittedAt)}
+          </S>
+        </Row>
+        <Row y={178.7}>
+          <L at={26.3} to={48.9}>
+            <b>เรื่อง</b>
+          </L>
+          <S at={48.9} to={296.7} base={BASE_PT}>
+            {f.subject}
+          </S>
+        </Row>
+        <Row y={199.1}>
+          <L at={26.3} to={48.9}>
+            <b>เรียน</b>
+          </L>
+          <S at={48.9} to={296.7} base={BASE_PT}>
+            {f.addressedTo}
+          </S>
+        </Row>
+        <Row y={229.0}>
+          <L at={49.7} to={82.7}>
+            ข้าพเจ้า
+          </L>
+          <S at={82.7} to={360.5} base={BASE_PT}>
+            {f.employeeName}
+          </S>
+          <L at={362.0} to={395.0}>
+            ตำแหน่ง
+          </L>
+          <S at={395.0} to={533.6} base={BASE_PT}>
+            {f.position}
+          </S>
+        </Row>
+        <Row y={247.0}>
+          <L at={26.3} to={48.9}>
+            แผนก
+          </L>
+          <S at={48.9} to={533.6} base={BASE_PT}>
+            {f.department}
+          </S>
+        </Row>
 
-      <div className="lf-row lf-mt">
-        <b>เรื่อง</b>
-        <V w={330}>{f.subject}</V>
-      </div>
-      <div className="lf-row">
-        <b>เรียน</b>
-        <V w={330}>{f.addressedTo}</V>
-      </div>
+        <T x={26.3} y={270.3}>
+          ขอ
+        </T>
+        {TYPE_ROWS.map((r) => (
+          <Row key={r.key} y={r.y} data-row={r.key} data-checked={row === r.key ? "1" : "0"} data-testid={`lf-type-${r.key}`}>
+            <Icon at={60.6} to={84.3}>
+              <Box checked={row === r.key} />
+            </Icon>
+            <L at={84.3} to={143.1}>
+              {r.label}
+            </L>
+            <S at={143.1} to={533.6} base={BASE_PT}>
+              {row === r.key ? reasonText : ""}
+            </S>
+          </Row>
+        ))}
 
-      <div className="lf-row lf-mt">
-        <span>ข้าพเจ้า</span>
-        <V>{f.employeeName}</V>
-        <span>ตำแหน่ง</span>
-        <V w={220}>{f.position}</V>
-      </div>
-      <div className="lf-row">
-        <span>แผนก</span>
-        <V>{f.department}</V>
-      </div>
+        <Row y={349.9}>
+          <L at={49.5} to={82.7}>
+            ตั้งแต่วันที่
+          </L>
+          <S at={82.7} to={192.5} base={BASE_PT} center>
+            {shortDate(f.startDate)}
+          </S>
+          <L at={194.3} to={227.3}>
+            ถึงวันที่
+          </L>
+          <S at={227.3} to={308.4} base={BASE_PT} center>
+            {shortDate(f.endDate)}
+          </S>
+          <L at={320.2} to={360.4}>
+            ตั้งแต่เวลา
+          </L>
+          <S at={360.4} to={416.0} base={BASE_PT} center>
+            {timeText(f)}
+          </S>
+          <L at={418.1} to={443.9}>
+            จำนวน
+          </L>
+          <S at={443.9} to={498.3} base={BASE_PT} center>
+            {amt(f.totalHours, f.unit)}
+          </S>
+          <L at={498.7}>ชั่วโมง/วัน</L>
+        </Row>
 
-      <div className="lf-req">
-        <span className="lf-req-label">ขอ</span>
-        <div className="lf-req-rows">
-          {ROWS.map((r) => (
-            <div key={r.key} className="lf-row" data-row={r.key} data-checked={row === r.key ? "1" : "0"}>
-              <span className="lf-opt">
-                <Check on={row === r.key} /> {r.label}
-              </span>
-              <V className="lf-clip">{row === r.key ? reasonText : ""}</V>
+        <Row y={376.0} data-testid="lf-last">
+          <L at={26.3} to={LAST_ROWS[0].box}>
+            ข้าพเจ้าได้
+          </L>
+          {LAST_ROWS.flatMap((r, i) => [
+            <Icon key={`b${r.key}`} at={r.box} to={r.label}>
+              <Box checked={ll?.category === r.key} />
+            </Icon>,
+            <L key={`l${r.key}`} at={r.label} to={LAST_ROWS[i + 1]?.box ?? 282.8}>
+              {r.text}
+            </L>,
+          ])}
+          <L at={282.8} to={360.4}>
+            ครั้งล่าสุดตั้งแต่วันที่
+          </L>
+          <S at={360.4} to={416.0} base={BASE_PT} center>
+            {ll ? shortDate(ll.startDate) : ""}
+          </S>
+          <L at={418.1} to={443.9}>
+            ถึงวันที่
+          </L>
+          <S at={443.9} to={533.6} base={BASE_PT} center>
+            {ll ? shortDate(ll.endDate) : ""}
+          </S>
+        </Row>
+        <Row y={404.5}>
+          <L at={26.3} to={48.9}>
+            จำนวน
+          </L>
+          <S at={48.9} to={143.8} base={BASE_PT} center>
+            {ll ? amt(ll.totalHours, ll.unit) : ""}
+          </S>
+          <L at={144.7} to={297.6}>
+            ชั่วโมง/วัน ระหว่างลาจะติดต่อข้าพเจ้าได้ที่
+          </L>
+          <S at={297.6} to={533.6} base={BASE_PT}>
+            {f.contact}
+          </S>
+        </Row>
+
+        {/* Closing: ขอแสดงความนับถือ, the employee's signature and name */}
+        <T x={449.6} y={435.2}>
+          ขอแสดงความนับถือ
+        </T>
+        <T x={397.0} y={459.1}>
+          ลงชื่อ
+        </T>
+        <Sign y={459.1} from={416.9} to={533.6} src={f.employeeSignature} testid="sig-employee" />
+        <NameRow y={482.0} from={426.0} to={525.5} name={f.employeeName} />
+
+        {/* Box 1 — ความคิดเห็นหัวหน้างาน (the step-1 decider) */}
+        <div data-testid="box1">
+          <T x={144.7} y={509.7}>
+            1. ความคิดเห็นหัวหน้างาน
+          </T>
+          {s1?.auto ? (
+            <T x={110} y={526.8} className="lf-auto">
+              อนุมัติอัตโนมัติ — ไม่มีผู้บังคับบัญชา
+            </T>
+          ) : (
+            <>
+              <Row y={526.8}>
+                <L at={131.2} to={152.3}>
+                  คำสั่ง
+                </L>
+                <Icon at={152.3} to={164.8}>
+                  <Box checked={s1Decided && s1.decision === "approved"} />
+                </Icon>
+                <L at={164.8} to={192.5}>
+                  อนุมัติ
+                </L>
+                <Icon at={192.5} to={203.1}>
+                  <Box checked={s1Decided && s1.decision === "returned"} />
+                </Icon>
+                <L at={203.1}>ไม่อนุมัติ</L>
+              </Row>
+              <Row y={544.2}>
+                <L at={119.8} to={143.6}>
+                  เหตุผล
+                </L>
+                <S at={143.6} to={278.9} base={BASE_PT}>
+                  {s1Decided ? s1.note : ""}
+                </S>
+              </Row>
+              <T x={123.6} y={562.1}>
+                ลงชื่อ
+              </T>
+              <Sign y={562.1} from={143.6} to={256.7} src={s1Decided ? s1.signature : ""} testid="sig-step1" />
+              <NameRow y={580.4} from={144.7} to={253.8} name={s1Decided ? s1.name : ""} />
+              <Row y={597.8}>
+                <L at={126.4} to={144.7}>
+                  วันที่
+                </L>
+                <S at={144.7} to={251.0} base={BASE_PT} center>
+                  {s1Decided ? slashDate(s1.at) : ""}
+                </S>
+              </Row>
+            </>
+          )}
+        </div>
+
+        {/* Box 2 — สำหรับผู้จัดการแผนก (the acknowledger, once acknowledged) */}
+        <div data-testid="box2">
+          <T x={418.1} y={509.7}>
+            2. สำหรับผู้จัดการแผนก
+          </T>
+          {!s1?.auto && (
+            <>
+              <Row y={526.8} data-checked={f.ack ? "1" : "0"}>
+                <Icon at={428.7} to={445.4}>
+                  <Box checked={!!f.ack} />
+                </Icon>
+                <L at={445.4}>รับทราบ</L>
+              </Row>
+              <T x={397.0} y={544.2}>
+                ลงชื่อ
+              </T>
+              <Sign y={544.2} from={416.9} to={547.8} src={f.ack?.signature || ""} testid="sig-ack" />
+              <NameRow y={562.5} from={424.1} to={527.5} name={f.ack?.name || ""} />
+              <Row y={579.9}>
+                <L at={396.1} to={415.1}>
+                  วันที่
+                </L>
+                <S at={415.1} to={517.5} base={BASE_PT} center>
+                  {f.ack ? slashDate(f.ack.at) : ""}
+                </S>
+              </Row>
+            </>
+          )}
+        </div>
+
+        <div className="lf-rule" data-testid="lf-rule" />
+
+        {/* สำหรับแผนกทรัพยากรบุคคล: stats (left) and the HR signer (right) */}
+        <span className="lf-hr-title" data-testid="lf-hr-title">
+          สำหรับแผนกทรัพยากรบุคคล
+        </span>
+        <T x={26.3} y={648.6} className="lf-b">
+          สถิติการลาในปีงบประมาณนี้
+        </T>
+        <div className="lf-table" data-testid="form-stats">
+          {ROW_RULES.map((y) => (
+            <span key={`h${y}`} className="lf-hline" style={{ top: pt(y), left: pt(COLS[0]), width: pt(COLS[COLS.length - 1] + 0.8 - COLS[0]) }} />
+          ))}
+          {COLS.map((x) => (
+            <span key={`v${x}`} className="lf-vline" style={{ left: pt(x), top: pt(ROW_RULES[0]), height: pt(ROW_RULES[ROW_RULES.length - 1] + 0.84 - ROW_RULES[0]) }} />
+          ))}
+          <T x={26.3} y={664.9} className="lf-b">
+            ประเภทลา
+          </T>
+          {STAT_HEADERS.map((h, i) => (
+            <span key={h} className="lf-cell lf-th" style={{ left: pt(COLS[i + 1] + 0.8), width: pt(COLS[i + 2] - COLS[i + 1] - 0.8), top: pt(664.1 - TH_BL) }}>
+              {h}
+            </span>
+          ))}
+          {STAT_ROWS.map((r) => (
+            <div key={r.key} data-category={r.key}>
+              <T x={26.3} y={r.y}>
+                {r.label}
+              </T>
+              {["before", "now", "total"].map((k, i) => (
+                <span key={k} className="lf-cell" style={{ left: pt(COLS[i + 1] + 0.8), width: pt(COLS[i + 2] - COLS[i + 1] - 0.8), top: pt(r.y - BL) }}>
+                  {stat(stats[r.key]?.[k])}
+                </span>
+              ))}
             </div>
           ))}
         </div>
-      </div>
 
-      <div className="lf-row lf-mt">
-        <span>ตั้งแต่วันที่</span>
-        <V w={98} center>{shortDate(f.startDate)}</V>
-        <span>ถึงวันที่</span>
-        <V w={98} center>{shortDate(f.endDate)}</V>
-        <span>ตั้งแต่เวลา</span>
-        <V w={92} center>{timeText(f)}</V>
-        <span>จำนวน</span>
-        <V w={68} center>{amt(f.totalHours, f.unit)}</V>
-        <span>ชั่วโมง/วัน</span>
-      </div>
-
-      <div className="lf-row">
-        <span>ข้าพเจ้าได้</span>
-        {STAT_ROWS.map((r) => (
-          <span key={r.key} className="lf-opt">
-            <Check on={ll?.category === r.key} /> {r.label}
-          </span>
-        ))}
-        <span>ครั้งล่าสุดตั้งแต่วันที่</span>
-        <V className="lf-grow lf-center">{ll ? shortDate(ll.startDate) : ""}</V>
-        <span>ถึงวันที่</span>
-        <V className="lf-grow lf-center">{ll ? shortDate(ll.endDate) : ""}</V>
-      </div>
-      <div className="lf-row">
-        <span>จำนวน</span>
-        <V w={100} center>{ll ? amt(ll.totalHours, ll.unit) : ""}</V>
-        <span>ชั่วโมง/วัน ระหว่างลาจะติดต่อข้าพเจ้าได้ที่</span>
-        <V>{f.contact}</V>
-      </div>
-
-      <div className="lf-closing">
-        <div>ขอแสดงความนับถือ</div>
-        <SignLine src={f.employeeSignature} w={200} testid="sig-employee" />
-        <Name name={f.employeeName} />
-      </div>
-
-      <div className="lf-boxes">
-        <div className="lf-box" data-testid="box1">
-          <div className="lf-box-title">1. ความคิดเห็นหัวหน้างาน</div>
-          {s1?.auto ? (
-            <div className="lf-auto">อนุมัติอัตโนมัติ — ไม่มีผู้บังคับบัญชา</div>
-          ) : (
-            <>
-              <div className="lf-row lf-center-row">
-                <span>คำสั่ง</span>
-                <span className="lf-opt"><Check on={s1Decided && s1.decision === "approved"} /> อนุมัติ</span>
-                <span className="lf-opt"><Check on={s1Decided && s1.decision === "returned"} /> ไม่อนุมัติ</span>
-              </div>
-              <div className="lf-row">
-                <span>เหตุผล</span>
-                <V className="lf-clip">{s1Decided ? s1.note : ""}</V>
-              </div>
-              <SignLine src={s1Decided ? s1.signature : ""} w={200} testid="sig-step1" />
-              <Name name={s1Decided ? s1.name : ""} />
-              <div className="lf-row lf-center-row">
-                <span>วันที่</span>
-                <V w={150} center>{s1Decided ? slashDate(s1.at) : ""}</V>
-              </div>
-            </>
+        <div data-testid="box-hr">
+          <Row y={665.0}>
+            <Icon at={446.5} to={459.0}>
+              <Box checked={hr?.decision === "approved"} />
+            </Icon>
+            <L at={459.0} to={486.7}>
+              อนุมัติ
+            </L>
+            <Icon at={486.7} to={497.3}>
+              <Box checked={hr?.decision === "returned"} />
+            </Icon>
+            <L at={497.3}>ไม่อนุมัติ</L>
+          </Row>
+          <Row y={681.2}>
+            <L at={393.2} to={416.9}>
+              เหตุผล
+            </L>
+            <S at={416.9} to={547.8} base={BASE_PT}>
+              {hr ? hr.note : ""}
+            </S>
+          </Row>
+          <T x={397.0} y={697.6}>
+            ลงชื่อ
+          </T>
+          <Sign y={697.6} from={416.9} to={547.8} src={hr?.signature || ""} testid="sig-hr" />
+          <NameRow y={714.2} from={425.0} to={526.6} name={hr?.name || ""} />
+          {hr?.selfApproved && (
+            <span className="lf-at lf-self" style={{ left: pt(528.5), top: pt(714.2 - SELF_BL) }}>
+              (อนุมัติตนเอง)
+            </span>
           )}
+          <T x={435.2} y={731.3}>
+            แผนกทรัพยากรบุคคล
+          </T>
+          <Row y={748.3}>
+            <L at={418.1} to={433.2}>
+              วันที่
+            </L>
+            <S at={433.2} to={524.1} base={BASE_PT} center>
+              {hr ? slashDate(hr.at) : ""}
+            </S>
+          </Row>
         </div>
 
-        <div className="lf-box" data-testid="box2">
-          <div className="lf-box-title">2. สำหรับผู้จัดการแผนก</div>
-          {!s1?.auto && (
-            <>
-              <div className="lf-row lf-center-row" data-checked={f.ack ? "1" : "0"}>
-                <span className="lf-opt"><Check on={!!f.ack} /> รับทราบ</span>
-              </div>
-              <SignLine src={f.ack?.signature || ""} w={200} testid="sig-ack" />
-              <Name name={f.ack?.name || ""} />
-              <div className="lf-row lf-center-row">
-                <span>วันที่</span>
-                <V w={150} center>{f.ack ? slashDate(f.ack.at) : ""}</V>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+        {/* หมายเหตุ (verbatim from the paper form, its line breaks) */}
+        <span className="lf-at lf-b lf-u" style={{ left: pt(50.4), top: pt(774.6 - BL) }}>
+          หมายเหตุ
+        </span>
+        <span className="lf-note" style={{ left: pt(84.0), top: pt(774.2 - NOTE_BL) }}>
+          : -การลาจะมีผลสมบูรณ์ก็ต่อเมื่อใบแจ้งการลาได้รับการอนุมัติจากแผนกทรัพยากรบุคคลเรียบร้อยแล้วเท่านั้น
+        </span>
+        <span className="lf-note" style={{ left: pt(85.7), top: pt(789.0 - NOTE_BL) }}>
+          -หลังจากได้รับอนุมัติการลาทุกกรณี พนักงานจะต้องบันทึกข้อมูลใน Calendar และ Portal ขององค์กรด้วยตนเองก่อนการลา
+        </span>
+        <span className="lf-note" style={{ left: pt(89.1), top: pt(801.6 - NOTE_BL) }}>
+          ( ยกเว้นการลาที่เกิดขึ้นแบบฉุกเฉินให้บันทึกข้อมูลย้อนหลังได้ )
+        </span>
 
-      <hr className="lf-divider" />
-
-      <div className="lf-hr">
-        <div className="lf-hr-left">
-          <div className="lf-hr-title">สำหรับแผนกทรัพยากรบุคคล</div>
-          <div className="lf-hr-sub">สถิติการลาในปีงบประมาณนี้</div>
-          <table className="lf-table" data-testid="form-stats">
-            <thead>
-              <tr>
-                <th>ประเภทลา</th>
-                <th>ลามาแล้ว (ชม./วัน)</th>
-                <th>ลาครั้งนี้ (ชม./วัน)</th>
-                <th>รวมวันลาสะสม (ชม./วัน)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {STAT_ROWS.map((r) => (
-                <tr key={r.key} data-category={r.key}>
-                  <td>{r.label}</td>
-                  <td>{stat(stats[r.key]?.before)}</td>
-                  <td>{stat(stats[r.key]?.now)}</td>
-                  <td>{stat(stats[r.key]?.total)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="lf-hr-right" data-testid="box-hr">
-          <div className="lf-row lf-center-row">
-            <span className="lf-opt"><Check on={hr?.decision === "approved"} /> อนุมัติ</span>
-            <span className="lf-opt"><Check on={hr?.decision === "returned"} /> ไม่อนุมัติ</span>
-          </div>
-          <div className="lf-row">
-            <span>เหตุผล</span>
-            <V className="lf-clip">{hr ? hr.note : ""}</V>
-          </div>
-          <SignLine src={hr?.signature || ""} w={180} testid="sig-hr" />
-          <Name name={hr?.name || ""} note={hr?.selfApproved ? "(อนุมัติตนเอง)" : null} />
-          <div className="lf-center">แผนกทรัพยากรบุคคล</div>
-          <div className="lf-row lf-center-row">
-            <span>วันที่</span>
-            <V w={140} center>{hr ? slashDate(hr.at) : ""}</V>
-          </div>
-        </div>
-      </div>
-
-      <div className="lf-notes">
-        <div className="lf-notes-row">
-          <b className="lf-u">หมายเหตุ :</b>
-          <div>
-            <div>-การลาจะมีผลสมบูรณ์ก็ต่อเมื่อใบแจ้งการลาได้รับการอนุมัติจากแผนกทรัพยากรบุคคลเรียบร้อยแล้วเท่านั้น</div>
-            <div>
-              -หลังจากได้รับอนุมัติการลาทุกกรณี พนักงานจะต้องบันทึกข้อมูลใน Calendar และ Portal ขององค์กรด้วยตนเองก่อนการลา ( ยกเว้นการลาที่เกิดขึ้นแบบฉุกเฉินให้บันทึกข้อมูลย้อนหลังได้ )
-            </div>
-          </div>
-        </div>
-        <div className="lf-docno">QF-HRD-001 REV.03</div>
-      </div>
+        <span className="lf-docno" data-testid="lf-docno">
+          QF-HRD-001 REV.03
+        </span>
+      </article>
     </div>
   );
 }
 
+/** Baselines below the top of their line boxes (Chromium, Angsana New), for the other sizes. */
+const TH_BL = 7.5; // 8.5 pt bold in an 11-pt box
+const NOTE_BL = 9; // 10.2 pt bold in a 14-pt box
+const SELF_BL = 7.9; // 9 pt in a 12-pt box
+
 /**
- * The form's CSS (screen + print). `.lf-print-portal` holds a second copy of
- * the form directly under <body>; in print everything else is hidden, so the
- * page prints the form alone — no shell — on one A4 sheet.
+ * The leave form's CSS: the shared print system (components/print/printCss.js)
+ * plus the form's own measurements. Exact A4 sheet, @page margin 0. In print
+ * only the sheet shows (the print page has no shell); colours print exactly.
  */
-export const LEAVE_FORM_CSS = `
-.lf-paper { position: relative; width: 794px; height: 1123px; box-sizing: border-box; padding: 34px 66px 0; background: #fff; color: #000; overflow: hidden;
-  font-family: var(--font-line-seed), "Noto Sans Thai", "Leelawadee UI", Tahoma, sans-serif; font-size: 13.5px; line-height: 1.45; }
-.lf-paper * { box-sizing: border-box; }
-.lf-paper b { font-weight: 700; }
-.lf-head { text-align: center; }
-.lf-logo { display: block; height: 40px; width: auto; margin: 0 auto 4px; object-fit: contain; }
-.lf-title { margin: 0 0 6px; font-size: 21px; font-weight: 700; line-height: 1.35; font-family: inherit; color: #000; }
-.lf-row { display: flex; align-items: flex-end; gap: 6px; min-height: 26px; white-space: nowrap; }
-.lf-row .lf-opt { gap: 4px; }
-.lf-right { justify-content: flex-end; }
-.lf-center-row { justify-content: center; }
-.lf-mt { margin-top: 8px; }
-.lf-v { display: inline-block; min-height: 20px; border-bottom: 1px dotted #000; padding: 0 6px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.lf-grow { flex: 1 1 0; min-width: 40px; }
-.lf-center { text-align: center; }
-.lf-clip { flex: 1 1 0; min-width: 40px; }
-.lf-opt { display: inline-flex; align-items: center; gap: 5px; }
-.lf-check { flex: none; display: inline-block; }
-.lf-req { display: flex; gap: 22px; margin-top: 6px; }
-.lf-req-label { padding-top: 4px; }
-.lf-req-rows { flex: 1; }
-.lf-req-rows .lf-opt { width: 92px; }
-.lf-closing { margin: 10px 0 0 auto; width: 300px; text-align: center; }
-.lf-sign { justify-content: center; }
-.lf-sigline { position: relative; height: 40px; }
-.lf-sig { position: absolute; left: 0; right: 0; bottom: 1px; margin: 0 auto; max-width: 100%; max-height: 38px; object-fit: contain; }
-.lf-name { text-align: center; min-height: 22px; }
-.lf-name-blank { display: inline-block; width: 160px; }
-.lf-name-note { font-size: 12px; }
-.lf-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 10px; }
-.lf-box-title { font-weight: 700; text-align: center; margin-bottom: 2px; }
-.lf-auto { margin-top: 10px; text-align: center; font-weight: 600; }
-.lf-divider { border: 0; border-top: 2px solid #000; margin: 14px 0 10px; }
-.lf-hr { display: grid; grid-template-columns: 1.75fr 1fr; gap: 22px; }
-.lf-hr-title { font-weight: 700; text-decoration: underline; }
-.lf-hr-sub { font-weight: 700; margin-bottom: 6px; }
-.lf-table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.3; }
-.lf-table th, .lf-table td { border: 1px solid #000; padding: 4px 6px; text-align: center; font-family: inherit; }
-.lf-table th { font-weight: 600; }
-.lf-table td:first-child, .lf-table th:first-child { text-align: left; white-space: nowrap; width: 76px; }
-.lf-table th { font-size: 11px; }
-.lf-notes { position: absolute; left: 66px; right: 66px; bottom: 30px; font-size: 12px; line-height: 1.5; }
-.lf-notes-row { display: flex; gap: 8px; }
-.lf-u { text-decoration: underline; white-space: nowrap; }
-.lf-docno { margin-top: 14px; text-align: right; color: #666; font-size: 11px; }
-.lf-watermark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-30deg); font-size: 120px; font-weight: 800; color: rgba(185, 28, 28, 0.13); white-space: nowrap; pointer-events: none; z-index: 2;
-  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.lf-print-portal { display: none; }
-@page { size: A4 portrait; margin: 0; }
+export const LEAVE_PRINT_CSS = `
+${PF_PAGE_CSS}${PF_SEGMENT_CSS}${PF_WATERMARK_CSS}@font-face { font-family: "PF Cordia"; src: local("Cordia New"), local("CordiaNew"); font-weight: 400; font-style: normal; }
+.lf-doc { --lh: 16pt; font-size: 11.9pt; }
+.lf-doc h1, .lf-doc td, .lf-doc th { font-family: inherit; }
+.lf-doc b, .lf-b { font-weight: 700; }
+.lf-u { text-decoration: underline; text-underline-offset: 1.5pt; text-decoration-thickness: 0.4pt; }
+.lf-line { position: absolute; left: 0; width: 595.28pt; }
+.lf-at { position: absolute; white-space: nowrap; line-height: var(--lh); }
+.lf-logo { position: absolute; left: 226.3pt; top: 44.2pt; width: 140.4pt; height: 47.5pt; object-fit: contain; }
+.lf-title { position: absolute; left: 183.9pt; width: 240.7pt; top: 91.85pt; margin: 0; text-align: center; font-size: 23.8pt; font-weight: 700; line-height: 28pt; white-space: nowrap; }
+.lf-auto { font-weight: 700; }
+.lf-sig { position: absolute; height: 36pt; }
+.lf-sig-dots { position: absolute; z-index: 1; left: 0; right: 0; top: 20pt; height: var(--lh); line-height: var(--lh); }
+/* Fallback placement; printSignatures (kind "leave") crops, sizes and sets the ink on the dots' baseline. */
+.lf-sig-img { position: absolute; left: 0; right: 0; margin: 0 auto; bottom: 5.5pt; max-height: 28pt; max-width: 110pt; }
+/* A filled bar, not a border: Chromium rounds border widths to whole device pixels (1.68 pt → 1.5 pt). */
+.lf-rule { position: absolute; left: 24.7pt; width: 559.1pt; top: 611.6pt; height: 1.68pt; background: #000; }
+.lf-hr-title { position: absolute; left: 26.4pt; top: 616.05pt; font-size: 14.4pt; font-weight: 700; line-height: 18pt; white-space: nowrap; text-decoration: underline; text-underline-offset: 1.2pt; text-decoration-thickness: 0.36pt; }
+.lf-hline { position: absolute; height: 0; border-top: 0.84pt solid #000; }
+.lf-vline { position: absolute; width: 0; border-left: 0.8pt solid #000; }
+.lf-cell { position: absolute; text-align: center; white-space: nowrap; line-height: var(--lh); }
+.lf-th { font-size: 8.5pt; font-weight: 700; line-height: 11pt; }
+.lf-note { position: absolute; font-size: 10.2pt; font-weight: 700; line-height: 14pt; white-space: nowrap; }
+.lf-self { font-size: 9pt; line-height: 12pt; }
+.lf-docno { position: absolute; right: 9.3pt; top: 815.3pt; font-family: "PF Cordia", "Cordia New", "CordiaUPC", "PF Angsana", "Angsana New", serif; font-size: 11.9pt; line-height: 16pt; white-space: nowrap; }
 @media print {
-  html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; height: auto !important; overflow: visible !important; }
-  body > *:not(.lf-print-portal) { display: none !important; }
-  .lf-print-portal { display: block !important; }
-  .lf-print-portal .lf-paper { box-shadow: none !important; border: 0 !important; border-radius: 0 !important; page-break-after: avoid; break-after: avoid; }
-  .lf-paper img { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { background: #fff !important; margin: 0 !important; }
+  .pf-screen { background: #fff; padding: 0; min-height: 0; }
+  .pf-sheet { margin: 0; box-shadow: none; break-after: auto; page-break-after: auto; }
+  .no-print, button[aria-label="Back to top"] { display: none !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 `;

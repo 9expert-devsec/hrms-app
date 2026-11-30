@@ -19,6 +19,9 @@ const CELL_TOP_GAP_PT = 1; // clear space between the ink and the top of its cel
 const SIG_BOX = {
   member: { w: 110, h: 22 },
   approval: { w: 140, h: 28 },
+  // The leave form (components/leave/LeaveFormQF.jsx): same max height as the off-site approvals;
+  // narrower, so the ink stays over its dotted line (box 1's is 113 pt).
+  leave: { w: 110, h: 28 },
 };
 
 /** A same-origin (untainted) URL for the image: data:/same-origin as is, anything else fetched as a blob. */
