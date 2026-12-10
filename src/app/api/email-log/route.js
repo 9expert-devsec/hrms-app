@@ -30,7 +30,8 @@ export async function GET(req) {
         const emp = await getOwnEmployee(gate.session, "_id");
         leaveRows = !!emp && (await isLeaveHrSignerEmployee(emp._id));
       }
-      if (leaveRows) types.push(/^leave_/);
+      // Work from home emails (round 47) go to the same readers as leave ones.
+      if (leaveRows) types.push(/^leave_/, /^wfh_/);
       if (!types.length) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       query.type = { $in: types };
     }

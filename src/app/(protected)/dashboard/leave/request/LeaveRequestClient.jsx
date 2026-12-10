@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, Eye, Info, Loader2, RotateCcw, Send, Zap } from "lucide-react";
+import { AlertTriangle, Check, Eye, Info, Loader2, RotateCcw, Send } from "lucide-react";
 import {
   BLUE,
   BTN_PRIMARY,
@@ -15,15 +15,14 @@ import {
   NAVY,
   SLATE,
 } from "../../../../../components/hr/hrUi";
-import PersonAvatar from "../../../../../components/PersonAvatar";
 import MySignaturePicker from "../../../../../components/MySignaturePicker";
 import { saveMySignature } from "../../../../../components/offsite/SignatureConfirm";
 import Dialog from "../settings/ui/Dialog";
 import LeaveAttachments from "./LeaveAttachments";
-import ThaiDatePicker from "../../../../../components/ThaiDatePicker";
+import { ApprovalCard, CountSummary, PeriodInputs, Step, UnitTabs } from "../../../../../components/leave/RequestParts";
 import { fiscalYearLabel, fiscalYearOf } from "@/lib/leaveRules";
-import { UNIT_OF_TYPE_UNIT, calendarDays, countLeave, keyToDate } from "@/lib/leave/countLeave";
-import { formatLeaveAmount, leavePeriodText, thaiDateRange, thaiDateShort, thaiDateTime } from "@/lib/leave/format";
+import { UNIT_OF_TYPE_UNIT, countLeave, keyToDate } from "@/lib/leave/countLeave";
+import { formatLeaveAmount, leavePeriodText, thaiDateRange, thaiDateTime } from "@/lib/leave/format";
 import { STEP_LABELS, leaveSubject } from "@/lib/leave/flow";
 
 const UNIT_TABS = [
@@ -33,12 +32,6 @@ const UNIT_TABS = [
 ];
 const GREEN = "#15803D";
 const RED = "#B91C1C";
-
-/** "06:00" … "22:00" every 30 minutes (A2). */
-const TIMES = Array.from({ length: 33 }, (_, i) => {
-  const m = 6 * 60 + i * 30;
-  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-});
 
 const allowedUnits = (type) => (type?.units || []).map((u) => UNIT_OF_TYPE_UNIT[u]).filter(Boolean);
 
@@ -177,15 +170,14 @@ export default function LeaveRequestClient({ ctx }) {
     }
   }
 
-  const excludedGroups = useMemo(() => {
-    const groups = [];
-    for (const x of counted?.excluded || []) {
-      const g = groups.find((y) => y.reason === x.reason);
-      if (g) g.dates.push(x.date);
-      else groups.push({ reason: x.reason, dates: [x.date] });
-    }
-    return groups;
-  }, [counted]);
+  const period = { unit, startDate, endDate, halfDayPeriod, startTime, endTime };
+  const setPeriod = (patch) => {
+    if ("startDate" in patch) setStartDate(patch.startDate);
+    if ("endDate" in patch) setEndDate(patch.endDate);
+    if ("halfDayPeriod" in patch) setHalfDayPeriod(patch.halfDayPeriod);
+    if ("startTime" in patch) setStartTime(patch.startTime);
+    if ("endTime" in patch) setEndTime(patch.endTime);
+  };
 
   return (
     <div className="space-y-4">
@@ -269,101 +261,23 @@ export default function LeaveRequestClient({ ctx }) {
 
             {/* 2. unit + period */}
             <Step title="2. รูปแบบและช่วงเวลา">
-              <div role="tablist" aria-label="รูปแบบการลา" className="inline-flex flex-wrap gap-1 rounded-xl p-1" style={{ background: "#EEF2F8" }}>
-                {UNIT_TABS.map((u) => {
-                  const ok = allowedUnits(type).includes(u.unit);
-                  const on = unit === u.unit;
-                  return (
-                    <button
-                      key={u.unit}
-                      type="button"
-                      role="tab"
-                      aria-selected={on}
-                      disabled={!ok}
-                      onClick={() => setUnit(u.unit)}
-                      className={`min-h-[40px] rounded-[9px] px-5 text-[14px] font-medium disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS}`}
-                      style={on ? { background: "#FFFFFF", color: NAVY, fontWeight: 700, boxShadow: "0 1px 3px rgba(13,27,42,0.12)" } : { color: SLATE }}
-                      data-testid="leave-unit"
-                      data-unit={u.unit}
-                    >
-                      {u.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:max-w-[640px]">
-                <DateField id="leave-start" label={unit === "full_day" ? "ตั้งแต่วันที่" : "วันที่"} value={startDate} onChange={(v) => { setStartDate(v); if (unit === "full_day" && (!endDate || endDate < v)) setEndDate(v); }} testid="leave-start" />
-                {unit === "full_day" && <DateField id="leave-end" label="ถึงวันที่" value={endDate} min={startDate || undefined} onChange={setEndDate} testid="leave-end" />}
-                {unit === "half_day" && (
-                  <div>
-                    <span className="mb-1 block text-[13px] font-medium" style={{ color: SLATE }}>ช่วง</span>
-                    <div className="flex gap-2" role="radiogroup" aria-label="ช่วงครึ่งวัน">
-                      {[["morning", "เช้า", settings.halfDayMorning], ["afternoon", "บ่าย", settings.halfDayAfternoon]].map(([p, label, range]) => (
-                        <button
-                          key={p}
-                          type="button"
-                          role="radio"
-                          aria-checked={halfDayPeriod === p}
-                          onClick={() => setHalfDayPeriod(p)}
-                          className={`min-h-[44px] flex-1 rounded-xl px-3 text-[14px] ${FOCUS}`}
-                          style={halfDayPeriod === p ? { border: `2px solid ${BLUE}`, background: "#F0F5FF", color: BLUE, fontWeight: 600 } : { border: "1px solid #D6E0F0", color: NAVY }}
-                          data-testid="leave-half"
-                          data-period={p}
-                        >
-                          {label} <span className="text-[12px] font-normal" style={{ color: SLATE }}>{range}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {unit === "hourly" && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <TimeField id="leave-from" label="เวลาเริ่ม" value={startTime} onChange={setStartTime} testid="leave-time-start" />
-                    <TimeField id="leave-to" label="ถึงเวลา" value={endTime} onChange={setEndTime} testid="leave-time-end" />
-                  </div>
-                )}
-              </div>
+              <UnitTabs p="leave" tabs={UNIT_TABS} unit={unit} onChange={setUnit} isAllowed={(u) => allowedUnits(type).includes(u)} ariaLabel="รูปแบบการลา" />
+              <PeriodInputs p="leave" v={period} set={setPeriod} settings={settings} />
 
               {/* summary */}
-              <div className="mt-4 flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:gap-6" style={{ background: "#F0F5FF", border: "1px solid #D5E3FF" }} data-testid="leave-summary">
-                <div className="shrink-0">
-                  <p className="text-[12px]" style={{ color: SLATE }}>จำนวนที่ลา</p>
-                  <p className="text-[28px] font-bold leading-tight" style={{ color: BLUE }} data-testid="leave-total" data-hours={counted ? counted.totalHours : ""}>
-                    {counted ? amount(counted.totalHours, unit) : "–"}
-                  </p>
-                </div>
-                <div className="min-w-0 space-y-1 text-[13px]" style={{ color: SLATE }}>
-                  {!count && <p>เลือก{unit === "hourly" ? "วันที่และเวลา" : "วันที่"}เพื่อคำนวณจำนวนวันลา</p>}
-                  {count?.error && <p className="font-medium" style={{ color: RED }} role="alert" data-testid="leave-count-error">{count.error}</p>}
-                  {counted && unit === "full_day" && (
-                    <p className="font-semibold" style={{ color: NAVY }} data-testid="leave-selected-line">
-                      เลือกไว้ {calendarDays(startDate, endDate)} วัน · ไม่นับวันหยุด {counted.excluded.length} วัน
+              <CountSummary p="leave" label="จำนวนที่ลา" emptyText={`เลือก${unit === "hourly" ? "วันที่และเวลา" : "วันที่"}เพื่อคำนวณจำนวนวันลา`} v={period} count={count} amount={amount}>
+                {counted && type && remaining !== undefined && (
+                  remaining === null ? (
+                    <p className="font-semibold" style={{ color: GREEN }}>{type.nameTh}ไม่จำกัดจำนวนวัน</p>
+                  ) : (
+                    <p className="font-semibold" style={{ color: overQuota ? RED : GREEN }} data-testid="leave-after-line" data-over={overQuota ? "1" : "0"}>
+                      {overQuota
+                        ? `เกินวันลาคงเหลือ — ${type.nameTh}เหลือ ${amount(Math.max(remaining, 0))} (ปีงบ ${fiscalYearLabel(fy)})`
+                        : `${type.nameTh}คงเหลือหลังอนุมัติ: ${amount(after)}`}
                     </p>
-                  )}
-                  {counted && unit !== "full_day" && (
-                    <p className="font-semibold" style={{ color: NAVY }}>
-                      {unit === "half_day" ? `ครึ่งวัน${halfDayPeriod === "afternoon" ? "บ่าย" : "เช้า"}` : `${startTime}–${endTime}`} · {thaiDateShort(startDate)}
-                    </p>
-                  )}
-                  {excludedGroups.map((g) => (
-                    <p key={g.reason} data-testid="leave-excluded-line">
-                      {g.dates.map((d) => thaiDateShort(d, { weekday: true }).replace(/ \d{4}$/, "")).join(" · ")} — {g.reason}
-                    </p>
-                  ))}
-                  {counted && type && remaining !== undefined && (
-                    remaining === null ? (
-                      <p className="font-semibold" style={{ color: GREEN }}>{type.nameTh}ไม่จำกัดจำนวนวัน</p>
-                    ) : (
-                      <p className="font-semibold" style={{ color: overQuota ? RED : GREEN }} data-testid="leave-after-line" data-over={overQuota ? "1" : "0"}>
-                        {overQuota
-                          ? `เกินวันลาคงเหลือ — ${type.nameTh}เหลือ ${amount(Math.max(remaining, 0))} (ปีงบ ${fiscalYearLabel(fy)})`
-                          : `${type.nameTh}คงเหลือหลังอนุมัติ: ${amount(after)}`}
-                      </p>
-                    )
-                  )}
-                </div>
-              </div>
+                  )
+                )}
+              </CountSummary>
             </Step>
 
             {/* 3. details */}
@@ -506,38 +420,6 @@ export default function LeaveRequestClient({ ctx }) {
   );
 }
 
-function Step({ title, children }) {
-  return (
-    <div className="mt-6">
-      <h3 className="mb-3 text-[15px] font-bold" style={{ color: NAVY }}>{title}</h3>
-      {children}
-    </div>
-  );
-}
-
-function DateField({ id, label, value, onChange, min, testid }) {
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1 block text-[13px] font-medium" style={{ color: SLATE }}>{label}</label>
-      <ThaiDatePicker id={id} value={value} min={min} onChange={onChange} testid={testid} />
-    </div>
-  );
-}
-
-function TimeField({ id, label, value, onChange, testid }) {
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1 block text-[13px] font-medium" style={{ color: SLATE }}>{label}</label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={INPUT} data-testid={testid}>
-        <option value="">--:--</option>
-        {TIMES.map((t) => (
-          <option key={t} value={t}>{t}</option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
 function ReadOnly({ label, value, hint, testid }) {
   return (
     <div>
@@ -545,56 +427,6 @@ function ReadOnly({ label, value, hint, testid }) {
       <div className="flex min-h-[44px] items-center rounded-xl px-3 text-[14px]" style={{ background: "#F1F4F8", color: NAVY }} data-testid={testid}>{value}</div>
       <p className="mt-1 text-[12px]" style={{ color: MUTED }}>{hint}</p>
     </div>
-  );
-}
-
-function PersonRow({ person, label }) {
-  return (
-    <div className="flex items-center gap-3" data-testid="leave-approver-row">
-      <PersonAvatar src={person.photoUrl} crop={person.photoCrop} name={person.name} size={36} />
-      <div className="min-w-0">
-        <p className="truncate text-[14px] font-semibold" style={{ color: NAVY }}>{person.name}</p>
-        <p className="text-[12px]" style={{ color: SLATE }}>{label}</p>
-      </div>
-    </div>
-  );
-}
-
-function ApprovalCard({ approval }) {
-  const { mode, approvers, hrSigners } = approval;
-  return (
-    <section className="rounded-[18px] bg-white p-5" style={{ border: `1px solid ${LINE}` }} data-testid="leave-approval" data-mode={mode}>
-      <h3 className="mb-3 text-[16px] font-bold" style={{ color: NAVY }}>ลำดับการอนุมัติ</h3>
-      <div className="space-y-3">
-        {mode === "auto" && (
-          <div className="flex items-center gap-3">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full" style={{ background: "#FEF3C7", color: "#92400E" }}><Zap size={17} aria-hidden /></span>
-            <p className="text-[14px] font-semibold" style={{ color: NAVY }}>อนุมัติอัตโนมัติ — ส่งตรงถึงฝ่ายบุคคล</p>
-          </div>
-        )}
-        {mode === "missing" && (
-          <p className="rounded-xl px-3 py-2.5 text-[13px] font-medium" style={{ background: "#FEF2F2", color: RED }}>ยังไม่ได้กำหนดผู้อนุมัติ — ติดต่อฝ่ายบุคคล</p>
-        )}
-        {approvers.map((p, i) => (
-          <PersonRow key={p._id} person={p} label={`ผู้อนุมัติ (${i + 1})`} />
-        ))}
-        {mode === "either" && (
-          <p className="flex items-start gap-2 rounded-xl px-3 py-2.5 text-[12px]" style={{ background: "#F5F7FB", color: SLATE }}>
-            <Info size={15} className="mt-0.5 shrink-0" aria-hidden />
-            คนใดคนหนึ่งอนุมัติได้ — อีกคนกด “รับทราบ” ภายหลัง และไม่ต้องรอก่อนส่งต่อ HR
-          </p>
-        )}
-        <div className="flex items-center gap-3 pt-1">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[12px] font-bold" style={{ background: "#DCE6F7", color: BLUE }}>HR</span>
-          <div className="min-w-0">
-            <p className="text-[14px] font-semibold" style={{ color: NAVY }}>ฝ่ายบุคคล</p>
-            <p className="text-[12px]" style={{ color: SLATE }} data-testid="leave-hr-signer">
-              {hrSigners.length ? `ผู้ลงนาม: ${hrSigners.join(", ")}` : "ยังไม่ได้กำหนดผู้ลงนาม"}
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
   );
 }
 

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowLeft, Check, Eye, FileText, Info, Loader2, Paperclip, Search, Undo2, X } from "lucide-react";
+import { WFH_REASON_SHORT, wfhContacts } from "@/lib/wfh/rules";
 import { BLUE, BTN_PRIMARY, BTN_SECONDARY, FOCUS, LINE, MUTED, NAVY, SLATE } from "../../../../../components/hr/hrUi";
 import PersonAvatar from "../../../../../components/PersonAvatar";
 import MySignaturePicker from "../../../../../components/MySignaturePicker";
@@ -24,15 +25,56 @@ const CARD = { background: "#fff", border: `1px solid ${LINE}`, borderRadius: 18
 const roleNo = (role) => (role === "approver2" ? 2 : 1);
 const isWide = () => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;
 
+/**
+ * Round 47: the page lists leave AND Work from home. Wording that names the
+ * request takes the item's kind — leave keeps its exact strings.
+ */
+const KIND_TEXT = {
+  leave: {
+    chip: "ลา",
+    submitted: "ส่งใบลา",
+    ackFormBox: "ของใบลา",
+    reasonOnForm: "(พิมพ์ลงช่องเหตุผลบนใบลา)",
+    ownHr: "คุณกำลังอนุมัติใบลาของตนเอง — จะบันทึกว่าอนุมัติตนเอง",
+    withdrawn: "ผู้ขอยกเลิกใบลาเมื่อ",
+    cancelled: "ใบลานี้ถูกยกเลิก",
+    api: "leave",
+  },
+  wfh: {
+    chip: "WFH",
+    submitted: "ส่งคำขอ",
+    ackFormBox: "ของแบบฟอร์ม WFH",
+    reasonOnForm: "(พิมพ์ลงแบบฟอร์ม WFH)",
+    ownHr: "คุณกำลังอนุมัติคำขอของตนเอง — จะบันทึกว่าอนุมัติตนเอง",
+    withdrawn: "ผู้ขอยกเลิกคำขอเมื่อ",
+    cancelled: "คำขอนี้ถูกยกเลิก",
+    api: "wfh",
+  },
+};
+const kindText = (k) => KIND_TEXT[k] || KIND_TEXT.leave;
+/** The "already acted" 409 of either kind (the engine's kind.msg.alreadyActed). */
+const ALREADY_ACTED = ["ใบลานี้ถูกดำเนินการไปแล้ว", "คำขอนี้ถูกดำเนินการไปแล้ว"];
+const TYPE_FILTERS = [
+  ["all", "ทั้งหมด"],
+  ["leave", "ลา"],
+  ["wfh", "WFH"],
+];
+
 async function callJson(url, init) {
   const res = await fetch(url, { cache: "no-store", ...init });
   const json = await res.json().catch(() => ({}));
   return { ok: res.ok && json.ok !== false, status: res.status, json };
 }
 
-/** อนุมัติการลา: tabs, request cards on the left, the selected leave on the right. */
-export default function ApproveClient({ initialTab, initialId }) {
+/**
+ * อนุมัติคำขอ: tabs, request cards on the left (leave and Work from home,
+ * filtered by ?type= from the URL), the selected request on the right.
+ */
+export default function ApproveClient({ initialTab, initialId, initialKind = "leave" }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // The type filter lives in the URL only (read here, written with router.replace).
+  const typeFilter = ["leave", "wfh"].includes(searchParams.get("type")) ? searchParams.get("type") : "all";
   const [meta, setMeta] = useState(null); // { tabs, counts, isSigner, noSigner, linked }
   const [tab, setTab] = useState(initialTab || null);
   const [items, setItems] = useState([]);
@@ -41,19 +83,34 @@ export default function ApproveClient({ initialTab, initialId }) {
   const [listError, setListError] = useState("");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState(initialId || null);
+  const [selectedKind, setSelectedKind] = useState(initialKind);
   const [detail, setDetail] = useState(null);
   const [detailState, setDetailState] = useState("idle"); // idle | loading | error
   const firstLoad = useRef(true);
 
+  /** Writes tab / id / kind, keeping the type filter that is in the URL. */
   const syncUrl = useCallback(
-    (t, id) => {
+    (t, id, kind) => {
       const q = new URLSearchParams();
       if (t) q.set("tab", t);
       if (id) q.set("id", id);
+      if (id && kind === "wfh") q.set("kind", "wfh");
+      const type = new URLSearchParams(window.location.search).get("type");
+      if (type) q.set("type", type);
       router.replace(`/dashboard/leave/approve${q.toString() ? `?${q}` : ""}`, { scroll: false });
     },
     [router]
   );
+  const setTypeFilter = (type) => {
+    const q = new URLSearchParams(window.location.search);
+    if (type === "all") q.delete("type");
+    else q.set("type", type);
+    router.replace(`/dashboard/leave/approve${q.toString() ? `?${q}` : ""}`, { scroll: false });
+  };
+  const select = (item) => {
+    setSelectedKind(item?.kind || "leave");
+    setSelectedId(item?._id || null);
+  };
 
   const loadList = useCallback(
     async (t) => {
@@ -74,14 +131,14 @@ export default function ApproveClient({ initialTab, initialId }) {
     []
   );
 
-  const loadDetail = useCallback(async (id) => {
+  const loadDetail = useCallback(async (id, kind = "leave") => {
     if (!id) {
       setDetail(null);
       setDetailState("idle");
       return;
     }
     setDetailState("loading");
-    const { ok, json } = await callJson(`/api/leave/approvals/${id}`);
+    const { ok, json } = await callJson(kind === "wfh" ? `/api/wfh/approvals/${id}` : `/api/leave/approvals/${id}`);
     if (!ok) {
       setDetail(null);
       setDetailState("error");
@@ -97,58 +154,59 @@ export default function ApproveClient({ initialTab, initialId }) {
       const json = await loadList(initialTab || "approve");
       if (!json) return;
       const pick = json.tabs.includes(initialTab) ? initialTab : json.tabs[0];
+      const firstOf = (list) => list.find((i) => typeFilter === "all" || i.kind === typeFilter);
       if (pick !== (initialTab || "approve")) {
         setTab(pick);
         const again = await loadList(pick);
         if (!again) return;
-        if (!initialId && isWide() && again.items[0]) setSelectedId(again.items[0]._id);
+        if (!initialId && isWide() && firstOf(again.items)) select(firstOf(again.items));
       } else {
         setTab(pick);
-        if (!initialId && isWide() && json.items[0]) setSelectedId(json.items[0]._id);
+        if (!initialId && isWide() && firstOf(json.items)) select(firstOf(json.items));
       }
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    loadDetail(selectedId);
+    loadDetail(selectedId, selectedKind);
     if (firstLoad.current) {
       firstLoad.current = false;
       return;
     }
-    syncUrl(tab, selectedId);
-  }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+    syncUrl(tab, selectedId, selectedKind);
+  }, [selectedId, selectedKind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const switchTab = async (t) => {
     if (t === tab) return;
     setTab(t);
     setSearch("");
     const json = await loadList(t);
-    const next = json && isWide() ? json.items[0]?._id || null : null;
-    setSelectedId(next);
-    syncUrl(t, next);
+    const next = json && isWide() ? json.items.find((i) => typeFilter === "all" || i.kind === typeFilter) || null : null;
+    select(next);
+    syncUrl(t, next?._id || null, next?.kind);
   };
 
-  /** After an action: refresh the counts, the list and the open leave. */
+  /** After an action: refresh the counts, the list and the open request. */
   const afterAction = async () => {
     refreshInbox();
     await loadList(tab);
-    await loadDetail(selectedId);
+    await loadDetail(selectedId, selectedKind);
   };
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return q ? items.filter((i) => i.employee.name.toLowerCase().includes(q)) : items;
-  }, [items, search]);
+    return items.filter((i) => (typeFilter === "all" || i.kind === typeFilter) && (!q || i.employee.name.toLowerCase().includes(q)));
+  }, [items, search, typeFilter]);
 
   const tabs = meta?.tabs || [];
   const showDetailOnly = !!selectedId; // < lg: the detail replaces the list
 
   return (
     <div>
-      <h1 className="sr-only">อนุมัติการลา</h1>
+      <h1 className="sr-only">อนุมัติคำขอ</h1>
 
       {/* Tabs */}
-      <div className="-mx-1 flex gap-1 overflow-x-auto border-b px-1" style={{ borderColor: LINE }} role="tablist" aria-label="อนุมัติการลา">
+      <div className="-mx-1 flex gap-1 overflow-x-auto border-b px-1" style={{ borderColor: LINE }} role="tablist" aria-label="อนุมัติคำขอ">
         {tabs.map((t) => {
           const active = t === tab;
           const count = meta?.counts?.[t];
@@ -180,7 +238,24 @@ export default function ApproveClient({ initialTab, initialId }) {
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
         {/* List */}
-        <section className={showDetailOnly ? "hidden lg:block" : ""} aria-label="รายการใบลา">
+        <section className={showDetailOnly ? "hidden lg:block" : ""} aria-label="รายการคำขอ">
+          {/* Type filter (?type=, URL only) */}
+          <div role="radiogroup" aria-label="ประเภทคำขอ" className="mb-3 inline-flex gap-1 rounded-xl p-1" style={{ background: "#EEF2F8" }} data-testid="type-filter">
+            {TYPE_FILTERS.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={typeFilter === key}
+                onClick={() => setTypeFilter(key)}
+                className={`min-h-[36px] rounded-[9px] px-4 text-[14px] ${FOCUS}`}
+                style={typeFilter === key ? { background: "#fff", color: NAVY, fontWeight: 700, boxShadow: "0 1px 3px rgba(13,27,42,0.12)" } : { color: SLATE }}
+                data-testid={`type-${key}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <label className="relative block">
             <span className="sr-only">ค้นหาชื่อพนักงาน</span>
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: MUTED }} aria-hidden />
@@ -202,22 +277,22 @@ export default function ApproveClient({ initialTab, initialId }) {
               <p className="rounded-xl bg-white p-6 text-[14px]" style={{ color: RED, border: `1px solid ${LINE}` }}>{listError}</p>
             ) : shown.length === 0 ? (
               <p className="rounded-[18px] bg-white p-8 text-center text-[14px]" style={{ color: SLATE, border: `1px solid ${LINE}` }} data-testid="approve-empty">
-                ไม่มีใบลาที่รอคุณ
+                ไม่มีคำขอที่รอคุณ
               </p>
             ) : (
               shown.map((i) => (
-                <LeaveCard key={i._id} item={i} hoursPerDay={hoursPerDay} selected={i._id === selectedId} onSelect={() => setSelectedId(i._id)} />
+                <LeaveCard key={`${i.kind}-${i._id}`} item={i} hoursPerDay={hoursPerDay} selected={i._id === selectedId} onSelect={() => select(i)} />
               ))
             )}
           </div>
         </section>
 
         {/* Detail */}
-        <section className={showDetailOnly ? "" : "hidden lg:block"} aria-label="รายละเอียดใบลา">
+        <section className={showDetailOnly ? "" : "hidden lg:block"} aria-label="รายละเอียดคำขอ">
           {selectedId && (
             <button
               type="button"
-              onClick={() => setSelectedId(null)}
+              onClick={() => select(null)}
               className={`mb-3 inline-flex min-h-[44px] items-center gap-2 text-[14px] font-semibold lg:hidden ${FOCUS}`}
               style={{ color: BLUE }}
               data-testid="approve-back"
@@ -230,11 +305,11 @@ export default function ApproveClient({ initialTab, initialId }) {
               <Loader2 size={16} className="animate-spin" /> กำลังโหลด…
             </div>
           ) : detailState === "error" ? (
-            <p className="p-6 text-[14px]" style={{ ...CARD, color: RED }}>ไม่พบใบลา หรือคุณไม่มีสิทธิ์ดูใบลานี้</p>
+            <p className="p-6 text-[14px]" style={{ ...CARD, color: RED }}>ไม่พบคำขอ หรือคุณไม่มีสิทธิ์ดูคำขอนี้</p>
           ) : detail ? (
-            <LeaveDetail key={`${detail.leave._id}-${detail.leave.status}-${detail.leave.revision}`} d={detail} onDone={afterAction} />
+            <LeaveDetail key={`${detail.leave.kind}-${detail.leave._id}-${detail.leave.status}-${detail.leave.revision}`} d={detail} onDone={afterAction} />
           ) : (
-            <p className="hidden p-8 text-center text-[14px] lg:block" style={{ ...CARD, color: SLATE }}>เลือกใบลาจากรายการด้านซ้าย</p>
+            <p className="hidden p-8 text-center text-[14px] lg:block" style={{ ...CARD, color: SLATE }}>เลือกคำขอจากรายการด้านซ้าย</p>
           )}
         </section>
       </div>
@@ -266,7 +341,8 @@ function LeaveCard({ item, hoursPerDay, selected, onSelect }) {
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px]" style={{ color: NAVY }}>
-        <TypeChip name={item.leaveTypeName} />
+        <KindChip kind={item.kind} />
+        {item.kind !== "wfh" && <TypeChip name={item.leaveTypeName} />}
         <span className="font-semibold">{leavePeriodText(item)}</span>
         <span style={{ color: SLATE }}>· {formatLeaveAmount(item.totalHours, { unit: item.unit, hoursPerDay })}</span>
       </div>
@@ -278,6 +354,17 @@ function LeaveCard({ item, hoursPerDay, selected, onSelect }) {
 const RoleChip = ({ role }) => (
   <span className="shrink-0 rounded-full px-2 py-0.5 text-[12px] font-semibold" style={{ background: "#F3E8FF", color: "#7E22CE" }}>
     {ROLE_LABELS[role] || role}
+  </span>
+);
+/** "ลา" / "WFH" — the request's kind (round 47). */
+const KindChip = ({ kind }) => (
+  <span
+    className="rounded-md px-2 py-0.5 text-[12px] font-bold"
+    style={kind === "wfh" ? { background: "#DCFCE7", color: "#166534" } : { background: "#EEF2F7", color: "#334155" }}
+    data-testid="kind-chip"
+    data-kind={kind || "leave"}
+  >
+    {kindText(kind).chip}
   </span>
 );
 const TypeChip = ({ name }) => (
@@ -296,25 +383,35 @@ function StatusChip({ status, testid = "detail-status" }) {
 
 function unitText(l) {
   if (l.unit === "half_day") return `ครึ่งวัน${l.halfDayPeriod === "afternoon" ? "บ่าย" : "เช้า"}`;
-  if (l.unit === "hourly") return `รายชั่วโมง ${l.startTime || ""}–${l.endTime || ""}`;
+  if (l.unit === "hourly") return `${l.kind === "wfh" ? "ช่วงเวลา" : "รายชั่วโมง"} ${l.startTime || ""}–${l.endTime || ""}`;
   return "เต็มวัน";
 }
 
 function LeaveDetail({ d, onDone }) {
   const { leave: l, hoursPerDay } = d;
+  const isWfh = l.kind === "wfh";
   const amt = (h, unit) => formatLeaveAmount(h, { unit, hoursPerDay });
   const [showFiles, setShowFiles] = useState(false);
   const range = l.startDate === l.endDate ? thaiDateShort(l.startDate) : `${thaiDateShort(l.startDate)} – ${thaiDateShort(l.endDate)}`;
   const excluded = l.excludedDates.length ? ` (ไม่นับ ${l.excludedDates.map((x) => thaiDateShort(x.date).replace(/ \d{4}$/, "")).join(", ")})` : "";
-  const rows = [
-    ["ประเภทการลา", `${l.leaveTypeName}${d.quota ? ` (คงเหลือ ${amt(d.quota.before)} → ${amt(d.quota.after)} หลังอนุมัติ)` : ""}`],
-    ["รูปแบบ", unitText(l)],
-    ["ช่วงวันที่", range],
-    ["จำนวน", `${amt(l.totalHours, l.unit)}${excluded}`],
-    ["เหตุผล", l.reason || "-"],
-    ["ติดต่อระหว่างลา", l.contactDuringLeave || "-"],
-    ["ลาครั้งล่าสุด", l.lastLeave ? `${l.lastLeave.leaveTypeName} · ${thaiDateRange(l.lastLeave.startDate, l.lastLeave.endDate)} · ${amt(l.lastLeave.totalHours, l.lastLeave.unit)}` : "-"],
-  ];
+  const rows = isWfh
+    ? [
+        ["รูปแบบ", unitText(l)],
+        ["ช่วงวันที่", range],
+        ["จำนวน", `${amt(l.totalHours, l.unit)}${excluded}`],
+        ["สาเหตุ", `${WFH_REASON_SHORT[l.reasonType] || "-"}${l.reasonDetail ? `: ${l.reasonDetail}` : ""}`],
+        ["ณ ที่อยู่", l.workAddress || "-"],
+        ["ช่องทางติดต่อ", wfhContacts(l).map(([k, v]) => `${k}: ${v}`).join("\n") || "-"],
+      ]
+    : [
+        ["ประเภทการลา", `${l.leaveTypeName}${d.quota ? ` (คงเหลือ ${amt(d.quota.before)} → ${amt(d.quota.after)} หลังอนุมัติ)` : ""}`],
+        ["รูปแบบ", unitText(l)],
+        ["ช่วงวันที่", range],
+        ["จำนวน", `${amt(l.totalHours, l.unit)}${excluded}`],
+        ["เหตุผล", l.reason || "-"],
+        ["ติดต่อระหว่างลา", l.contactDuringLeave || "-"],
+        ["ลาครั้งล่าสุด", l.lastLeave ? `${l.lastLeave.leaveTypeName} · ${thaiDateRange(l.lastLeave.startDate, l.lastLeave.endDate)} · ${amt(l.lastLeave.totalHours, l.lastLeave.unit)}` : "-"],
+      ];
   const a = d.actions;
 
   return (
@@ -345,12 +442,23 @@ function LeaveDetail({ d, onDone }) {
 
       {/* Secondary buttons */}
       <div className="mt-4 flex flex-wrap gap-2">
-        <a href={`/dashboard/leave/document?id=${l._id}`} className={BTN_SECONDARY} data-testid="detail-document">
-          <FileText size={16} /> ดูใบลา QF-HRD-001
-        </a>
-        <button type="button" className={BTN_SECONDARY} onClick={() => setShowFiles((s) => !s)} aria-expanded={showFiles} disabled={!l.attachments.length}>
-          <Paperclip size={16} /> ไฟล์แนบ ({l.attachments.length})
-        </button>
+        {isWfh ? (
+          // The WFH form page comes in round 48.
+          <span title="มาในรอบถัดไป" className="inline-flex">
+            <button type="button" className={BTN_SECONDARY} disabled aria-disabled="true" data-testid="detail-wfh-form">
+              <FileText size={16} /> ดูแบบฟอร์ม WFH
+            </button>
+          </span>
+        ) : (
+          <>
+            <a href={`/dashboard/leave/document?id=${l._id}`} className={BTN_SECONDARY} data-testid="detail-document">
+              <FileText size={16} /> ดูใบลา QF-HRD-001
+            </a>
+            <button type="button" className={BTN_SECONDARY} onClick={() => setShowFiles((s) => !s)} aria-expanded={showFiles} disabled={!l.attachments.length}>
+              <Paperclip size={16} /> ไฟล์แนบ ({l.attachments.length})
+            </button>
+          </>
+        )}
       </div>
       {showFiles && l.attachments.length > 0 && (
         <ul className="mt-2 space-y-1 text-[14px]">
@@ -440,7 +548,7 @@ function Stepper({ d }) {
         : [d.hrSigners.length ? d.hrSigners.join(" / ") : "ยังไม่ได้ตั้งผู้ลงนาม"];
 
   const steps = [
-    { n: 1, title: "ส่งใบลา", state: "done", lines: [thaiDateTime(l.submittedAt)] },
+    { n: 1, title: kindText(l.kind).submitted, state: "done", lines: [thaiDateTime(l.submittedAt)] },
     { n: 2, title: l.approvers.length > 1 ? "ผู้อนุมัติ (1) หรือ (2)" : "ผู้อนุมัติ", state: st2, lines: step2Lines },
     { n: 3, title: "ฝ่ายบุคคล", state: st3, lines: step3Lines },
   ];
@@ -475,7 +583,7 @@ function useAction(d, onDone) {
     }
     setBusy(true);
     setError("");
-    const { ok, json } = await callJson(`/api/leave/${d.leave._id}/${path}`, {
+    const { ok, json } = await callJson(`/api/${kindText(d.leave.kind).api}/${d.leave._id}/${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...body, revision: d.leave.revision, ...(d.profileSignature ? {} : { signature: sig.png }) }),
@@ -483,7 +591,7 @@ function useAction(d, onDone) {
     if (!ok) {
       setBusy(false);
       setError(json.message || "เกิดข้อผิดพลาด กรุณาลองใหม่");
-      if (json.message === "ใบลานี้ถูกดำเนินการไปแล้ว") setTimeout(onDone, 1200);
+      if (ALREADY_ACTED.includes(json.message)) setTimeout(onDone, 1200);
       return;
     }
     if (!d.profileSignature && sig?.saveAsMine) await saveMySignature(sig.png).catch(() => {});
@@ -545,7 +653,7 @@ function Step1Panel({ d, role, onDone }) {
           setNote(v);
           if (v.trim()) setNoteErr(false);
         }}
-        placeholder="เหตุผล — จำเป็นเมื่อ “ไม่อนุมัติ” (พิมพ์ลงช่องเหตุผลบนใบลา)"
+        placeholder={`เหตุผล — จำเป็นเมื่อ “ไม่อนุมัติ” ${kindText(d.leave.kind).reasonOnForm}`}
         invalid={noteErr}
         testid="step1-note"
       />
@@ -582,7 +690,7 @@ function AckPanel({ d, onDone }) {
         </p>
       )}
       <p className="mt-3 text-[14px]" style={{ color: NAVY }}>
-        ในฐานะผู้อนุมัติ ({myNo}) — กดรับทราบเพื่อลงชื่อในช่อง “2. สำหรับผู้จัดการแผนก” ของใบลา
+        ในฐานะผู้อนุมัติ ({myNo}) — กดรับทราบเพื่อลงชื่อในช่อง “2. สำหรับผู้จัดการแผนก” {kindText(l.kind).ackFormBox}
       </p>
       <p className="mt-3 flex items-start gap-2 rounded-xl bg-white px-3 py-2.5 text-[12px]" style={{ color: SLATE }}>
         <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
@@ -681,7 +789,7 @@ function HrPanel({ d, onDone }) {
       {d.actions.hrSelf && (
         <p className="mt-3 flex items-start gap-2 rounded-xl px-3 py-2.5 text-[13px] font-medium" style={{ background: "#FEF3C7", color: "#92400E" }} data-testid="hr-self-warning">
           <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
-          คุณกำลังอนุมัติใบลาของตนเอง — จะบันทึกว่าอนุมัติตนเอง
+          {kindText(l.kind).ownHr}
         </p>
       )}
       <ReasonBox
@@ -802,7 +910,7 @@ function DecisionSummary({ d }) {
   if (l.cancelRequest?.decision === "rejected")
     lines.push({ text: `ฝ่ายบุคคล ${l.cancelRequest.decidedByName} ปฏิเสธคำขอยกเลิกเมื่อ ${thaiDateTime(l.cancelRequest.decidedAt)}${l.cancelRequest.note ? ` — ${l.cancelRequest.note}` : ""}`, color: RED });
   if (l.status === "cancel_requested" && !d.actions.cancel) lines.push({ text: d.noSigner ? "รอผู้ลงนามฝ่ายบุคคลพิจารณาคำขอยกเลิก" : `รอฝ่ายบุคคลพิจารณาคำขอยกเลิก: ${d.hrSigners.join(" / ")}` });
-  if (l.status === "cancelled" && !l.cancelRequest?.decision) lines.push({ text: l.withdrawnAt ? `ผู้ขอยกเลิกใบลาเมื่อ ${thaiDateTime(l.withdrawnAt)}` : "ใบลานี้ถูกยกเลิก" });
+  if (l.status === "cancelled" && !l.cancelRequest?.decision) lines.push({ text: l.withdrawnAt ? `${kindText(l.kind).withdrawn} ${thaiDateTime(l.withdrawnAt)}` : kindText(l.kind).cancelled });
   if (l.status === "pending_approval") lines.push({ text: `รอผู้อนุมัติ: ${l.approvers.map((x) => x.name).join(" / ") || "-"}` });
   if (l.status === "pending_hr" && !d.noSigner) lines.push({ text: `รอฝ่ายบุคคลลงนาม: ${d.hrSigners.join(" / ")}` });
 

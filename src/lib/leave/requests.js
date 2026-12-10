@@ -24,10 +24,12 @@ import {
 } from "@/lib/leave/countLeave";
 import { formatLeaveAmount } from "@/lib/leave/format";
 import { notifyLeave } from "@/lib/leave/notify";
+import { LeaveError } from "@/lib/leave/errors";
+import { leaveKind } from "@/lib/leave/kind";
+import { ownDoc, submissionState, withdraw } from "@/lib/approvalFlow/engine";
 import {
   QUOTA_PENDING_STATUSES,
   QUOTA_USED_STATUSES,
-  WITHDRAWABLE_STATUSES,
   leaveSubject,
 } from "@/lib/leave/flow";
 
@@ -37,13 +39,8 @@ import {
  * checked here, on the server; client totals are ignored.
  */
 
-export class LeaveError extends Error {
-  constructor(message, status = 400, field = undefined) {
-    super(message);
-    this.status = status;
-    this.field = field;
-  }
-}
+// Round 47: the class lives in lib/leave/errors.js (the shared approval engine throws it too).
+export { LeaveError };
 
 const REASON_MAX = 1000;
 const CONTACT_MAX = 200;
@@ -280,16 +277,9 @@ async function prepareLeave(session, body = {}, { existing = null } = {}) {
   return { emp, fields, auto: path.mode === "auto" };
 }
 
-/** Status, step 1 and history entries for a (re)submission. */
-function submissionState(action, userId, auto, revision) {
-  const at = new Date();
-  const history = [{ action, byUserId: userId, at, note: "", revision }];
-  if (!auto) return { status: "pending_approval", step1: null, history };
-  history.push({ action: "approved_step1", byUserId: null, at, note: "auto", revision });
-  return { status: "pending_hr", step1: { auto: true, at, note: "auto", name: "อนุมัติอัตโนมัติ" }, history };
-}
-
 /* ── actions ────────────────────────────────────────────────── */
+// submissionState, ownDoc and withdraw are the shared approval engine's
+// (lib/approvalFlow/engine.js) run with the leave KIND — unchanged behaviour.
 
 export async function submitLeave(session, body) {
   const userId = session.user.id;
@@ -300,18 +290,9 @@ export async function submitLeave(session, body) {
   return leave.toObject();
 }
 
-/** The caller's own leave (by linked employee), or a 404. */
-async function ownLeave(session, id) {
-  const lid = oid(id);
-  const emp = await getOwnEmployee(session, "_id");
-  const leave = lid && emp ? await Leave.findById(lid) : null;
-  if (!leave || String(leave.employeeId) !== String(emp._id)) throw new LeaveError("ไม่พบใบลา", 404);
-  return leave;
-}
-
 /** Owner, `returned` only: same checks as submit; approvals cleared; revision + 1. */
 export async function resubmitLeave(session, id, body) {
-  const leave = await ownLeave(session, id);
+  const leave = await ownDoc(leaveKind, session, id);
   if (leave.status !== "returned") throw new LeaveError("ส่งใหม่ได้เฉพาะใบลาที่ถูกส่งกลับให้แก้ไข", 409);
   const { fields, auto } = await prepareLeave(session, body, { existing: leave });
   const revision = (leave.revision || 1) + 1;
@@ -324,15 +305,7 @@ export async function resubmitLeave(session, id, body) {
 }
 
 /** Owner, before final approval: → cancelled, no approval needed. */
-export async function withdrawLeave(session, id, { note = "" } = {}) {
-  const leave = await ownLeave(session, id);
-  if (!WITHDRAWABLE_STATUSES.includes(leave.status)) throw new LeaveError("ยกเลิกเองได้เฉพาะใบลาที่ยังไม่อนุมัติขั้นสุดท้าย", 409);
-  leave.status = "cancelled";
-  leave.withdrawnAt = new Date();
-  leave.history.push({ action: "withdrawn", byUserId: session.user.id, at: leave.withdrawnAt, note: String(note || "").trim().slice(0, 500), revision: leave.revision || 1 });
-  await leave.save();
-  return leave.toObject();
-}
+export const withdrawLeave = (session, id, opts) => withdraw(leaveKind, session, id, opts);
 
 export function leaveErrorResponse(e, tag) {
   if (e instanceof LeaveError) return { body: { ok: false, message: e.message, field: e.field }, status: e.status };

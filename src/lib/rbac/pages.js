@@ -48,6 +48,8 @@ export const HRMS_PAGES = [
       // Round 45: OT is a record (no approval). Own entries only; the old
       // /dashboard/attendance/ot redirects here (next.config.mjs).
       { key: "self_ot", label: "OT ของฉัน", href: "/dashboard/ot", match: "exact" },
+      // Round 47: Work from home requests (and /dashboard/wfh/history); approval on อนุมัติคำขอ.
+      { key: "self_wfh", label: "Work from home", href: "/dashboard/wfh", match: "prefix" },
       { key: "offsite_self", label: "ทำงานนอกสถานที่", href: "/dashboard/offsite", match: "prefix" },
     ],
   },
@@ -77,7 +79,8 @@ export const HRMS_PAGES = [
   {
     group: "การลา",
     pages: [
-      { key: "leave_approve", label: "อนุมัติการลา", href: "/dashboard/leave/approve", match: "prefix" },
+      // Round 47: lists leave and Work from home (label was "อนุมัติการลา"; key and route unchanged).
+      { key: "leave_approve", label: "อนุมัติคำขอ", href: "/dashboard/leave/approve", match: "prefix" },
       // Leave types, per-employee approvers, quotas, fiscal year, HR signers.
       { key: "leave_settings", label: "ตั้งค่าการลา", href: "/dashboard/leave/settings", match: "prefix" },
       // Scope keys — widen data, never a route.

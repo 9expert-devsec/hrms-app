@@ -1,17 +1,17 @@
 import "server-only";
-import Employee from "@/models/Employee";
-import User from "@/models/User";
 import LeaveSettings from "@/models/LeaveSettings";
-import { appUrl, runAfterResponse, sendMail } from "@/lib/mail/postmark";
+import { runAfterResponse } from "@/lib/mail/postmark";
 import { buildLeaveEmail } from "@/lib/mail/leaveTemplates";
 import { HOURS_PER_DAY } from "@/lib/leave/countLeave";
-import { employeeDisplayName, employeeFullNameTh } from "@/lib/employeeName";
+import { addStepEmails, deliverPlan, emailPlan, requesterNameOf } from "@/lib/approvalFlow/notify";
 
 /**
  * Leave email notifications — the ONE place they are decided (same pattern
  * as lib/offsiteNotify.js). Called right after a successful save with the
  * event that action produced. Emails go out after the response, never to
  * the person who acted, and a failure is logged in EmailLog, never thrown.
+ * The step events are the shared approval engine's (lib/approvalFlow/notify.js,
+ * prefix "leave"); the cancel events are leave-only.
  *
  *   submitted (also resubmitted) → approver (1) + (2)       (leave_approval_pending)
  *                                  auto-approve: HR signers (leave_hr_pending)
@@ -29,24 +29,9 @@ const str = (v) => (v == null ? "" : String(v));
 
 /** [{ type, employeeId }] for one event, de-duplicated. */
 export function planLeaveEmails(leave, event, hrSignerIds = []) {
-  const plan = [];
-  const add = (type, employeeId) => {
-    if (employeeId && !plan.some((p) => p.type === type && p.employeeId === str(employeeId))) plan.push({ type, employeeId: str(employeeId) });
-  };
-  if (event === "submitted") {
-    if (leave.status === "pending_hr") for (const id of hrSignerIds) add("leave_hr_pending", id);
-    else {
-      add("leave_approval_pending", leave.approver1Id);
-      add("leave_approval_pending", leave.approver2Id);
-    }
-  } else if (event === "step1_approved") {
-    for (const id of hrSignerIds) add("leave_hr_pending", id);
-    add("leave_ack_pending", leave.step1Ack?.expectedBy);
-  } else if (event === "returned") {
-    add("leave_returned", leave.employeeId);
-  } else if (event === "hr_approved") {
-    add("leave_approved", leave.employeeId);
-  } else if (event === "cancel_requested") {
+  const { plan, add } = emailPlan();
+  if (addStepEmails(add, leave, event, hrSignerIds, "leave")) return plan;
+  if (event === "cancel_requested") {
     for (const id of hrSignerIds) add("leave_cancel_pending", id);
   } else if (event === "cancel_approved") {
     add("leave_cancel_approved", leave.employeeId);
@@ -56,18 +41,6 @@ export function planLeaveEmails(leave, event, hrSignerIds = []) {
     add("leave_cancel_rejected", leave.employeeId);
   }
   return plan;
-}
-
-const NAME_FIELDS = "email userId firstName lastName titleTh firstNameTh lastNameTh nickName";
-const nameOf = (emp) => (emp ? employeeFullNameTh(emp) || employeeDisplayName(emp) || "" : "");
-
-/** Login email of the linked User, else Employee.email. */
-async function recipientOf(employeeId) {
-  const emp = await Employee.findById(employeeId).select(NAME_FIELDS).lean();
-  if (!emp) return null;
-  let address = "";
-  if (emp.userId) address = (await User.findById(emp.userId).select("email").lean())?.email || "";
-  return { userId: emp.userId ? str(emp.userId) : null, address: address || emp.email || "", name: nameOf(emp) };
 }
 
 const URL_OF = {
@@ -83,22 +56,14 @@ const URL_OF = {
 };
 
 async function deliver(leave, plan, actorUserId, settings) {
-  const requester = await Employee.findById(leave.employeeId).select(NAME_FIELDS).lean();
   const ctx = {
     leave,
-    requesterName: nameOf(requester) || "-",
+    requesterName: await requesterNameOf(leave.employeeId),
     approverName: leave.step1?.name || "",
     returnInfo: leave.returnInfo,
     hoursPerDay: Number(settings?.hoursPerDay) > 0 ? Number(settings.hoursPerDay) : HOURS_PER_DAY,
   };
-  await Promise.all(
-    plan.map(async ({ type, employeeId }) => {
-      const who = await recipientOf(employeeId);
-      if (who?.userId && who.userId === actorUserId) return; // never about their own action
-      const { subject, html, text } = buildLeaveEmail(type, { ...ctx, recipientName: who?.name || "", url: appUrl(URL_OF[type](leave)) });
-      await sendMail({ to: who?.address || "", subject, html, text, tag: type, metadata: { requestId: str(leave._id), docNo: "" } });
-    })
-  );
+  await deliverPlan(leave, plan, actorUserId, { ctx, build: buildLeaveEmail, urlOf: URL_OF });
 }
 
 /**
