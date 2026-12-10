@@ -8,8 +8,11 @@
  *   - manager has no `scope_leave_all_depts`: a manager now approves the HOD
  *     step only for departments they head (previously, a manager with no
  *     department-head assignment saw every department's pending leave).
- *   - hr keeps `scope_ot_all` and the HR leave step, but not
- *     `scope_leave_all_depts` — HR acts on the HR step, not the HOD step.
+ *   - hr keeps the HR leave step, but not `scope_leave_all_depts` — HR acts
+ *     on the HR step, not the HOD step.
+ *   - round 45: OT approval is gone (ot_approve / scope_ot_all retired —
+ *     pages.js RETIRED_PAGE_KEYS); `self_ot` (OT ของฉัน) is self-service and
+ *     `ot_all` (OT ทั้งหมด + Excel export) is hr's (superadmin has every key).
  *   - `employees`, `orgchart` and `departments` are no longer reachable by URL
  *     for roles that never had them in the menu.
  */
@@ -48,7 +51,6 @@ export const SEED_ROLES = [
       "employees",
       "orgchart",
       "departments",
-      "ot_approve",
       "shifts",
       "shift_assign",
       "holidays",
@@ -57,10 +59,10 @@ export const SEED_ROLES = [
       "leave_settings",
       "hod_settings",
       "scope_attendance_all",
-      "scope_ot_all",
       "scope_leave_hr_step",
       "scope_leave_documents_all",
       "offsite_hr",
+      "ot_all",
     ],
     isSystem: true,
     isSuperadmin: false,
@@ -71,11 +73,9 @@ export const SEED_ROLES = [
     color: "#7c3aed",
     pages: [
       ...SELF,
-      "ot_approve",
       "attendance_report",
       "leave_approve",
       "scope_attendance_all",
-      "scope_ot_all",
     ],
     isSystem: true,
     isSuperadmin: false,

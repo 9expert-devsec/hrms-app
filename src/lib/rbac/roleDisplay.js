@@ -61,17 +61,17 @@ export const SCOPE_LABELS = {
  * Widest data scope wins:
  *   ทั้งบริษัท          — superadmin, any scope key (every scope key widens
  *                        to all employees / all departments), or a page that
- *                        lists everyone's records: employees, offsite_hr;
+ *                        lists everyone's records: employees, offsite_hr, ot_all;
  *   บัญชีผู้ใช้ทั้งหมด   — users_manage (every login account);
  *   แผนกที่ดูแล         — an approval page that works on the departments the
- *                        user heads: leave_approve, ot_approve;
+ *                        user heads: leave_approve;
  *   เฉพาะตัวเอง         — otherwise (self-service only).
  * Keys flagged inDevelopment grant nothing to non-superadmins today
  * (access.js), so they do not widen the label.
  */
-export const COMPANY_PAGE_KEYS = ["employees", "offsite_hr"];
+export const COMPANY_PAGE_KEYS = ["employees", "offsite_hr", "ot_all"];
 export const ACCOUNTS_PAGE_KEYS = ["users_manage"];
-export const HEADED_PAGE_KEYS = ["leave_approve", "ot_approve"];
+export const HEADED_PAGE_KEYS = ["leave_approve"];
 export const SCOPE_KEY_LIST = SCOPE_KEYS.map((p) => p.key);
 
 export function roleDataScope(role) {

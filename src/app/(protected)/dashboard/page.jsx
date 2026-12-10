@@ -11,7 +11,6 @@ import {
   Mail,
   PenLine,
   ClipboardCheck,
-  Clock,
   ChevronRight,
   Plus,
   UserCircle2,
@@ -41,7 +40,6 @@ const INBOX_META = {
   offsite_invites: { Icon: Mail, sub: "ตอบรับและเซ็นชื่อยืนยันการไปปฏิบัติงาน" },
   offsite_approvals: { Icon: PenLine, sub: "ลงนามหรือยืนยันอีกครั้ง" },
   leave_approvals: { Icon: ClipboardCheck, sub: "ตรวจและอนุมัติใบลา" },
-  ot_approvals: { Icon: Clock, sub: "" },
 };
 
 function initials(name) {

@@ -11,7 +11,7 @@
  *     immutable after creation. Name required.
  *   - Submitted pages must all be registry keys; unknown keys are a 400.
  */
-import { ALL_PAGE_KEYS } from "./pages.js";
+import { ALL_PAGE_KEYS, RETIRED_PAGE_KEYS } from "./pages.js";
 import { SEED_ROLES, SELF } from "./seedRoles.js";
 
 export const SUPERADMIN_KEY = "superadmin";
@@ -65,12 +65,16 @@ export function validateRolePages(pages) {
   if (!Array.isArray(pages) || pages.some((p) => typeof p !== "string")) {
     return { ok: false, error: "รายการสิทธิ์ต้องเป็นอาร์เรย์ของรหัสหน้า", unknown: [] };
   }
+  // A retired key (a removed feature) may still be on a stored role the
+  // editor sends back: drop it rather than refuse the whole role.
+  const retired = new Set(RETIRED_PAGE_KEYS);
+  const kept = pages.filter((p) => !retired.has(p));
   const known = new Set(ALL_PAGE_KEYS);
-  const unknown = [...new Set(pages.filter((p) => !known.has(p)))];
+  const unknown = [...new Set(kept.filter((p) => !known.has(p)))];
   if (unknown.length) {
     return { ok: false, error: `ไม่รู้จักรหัสสิทธิ์: ${unknown.join(", ")}`, unknown };
   }
-  return { ok: true, pages: [...new Set(pages)] };
+  return { ok: true, pages: [...new Set(kept)] };
 }
 
 /** Only the `superadmin` key may carry isSuperadmin. Error message or null. */

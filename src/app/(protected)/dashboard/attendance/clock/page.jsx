@@ -450,7 +450,7 @@ export default function ClockPage() {
         <div
           style={CARD}
           className="p-4 flex items-center justify-between cursor-pointer transition-all duration-200 hover:-translate-y-0.5"
-          onClick={() => router.push("/dashboard/attendance/ot")}
+          onClick={() => router.push("/dashboard/ot")}
         >
           <div className="flex items-center gap-3">
             <div

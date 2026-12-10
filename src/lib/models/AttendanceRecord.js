@@ -17,7 +17,7 @@ const AttendanceRecordSchema = new mongoose.Schema({
 
   workHours: { type: Number, default: 0 },      // calculated
   lateMinutes: { type: Number, default: 0 },    // calculated
-  otHours: { type: Number, default: 0 },        // from approved OTRequest
+  otHours: { type: Number, default: 0 },        // written by the old OT approval (removed in round 45); no longer updated
 
   status: {
     type: String,

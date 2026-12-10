@@ -1,5 +1,22 @@
 import mongoose from 'mongoose'
 
+/**
+ * An OT RECORD (round 45) — logged by the employee, done once saved: no
+ * approval, no email (lib/ot/rules.js, lib/ot/records.js). The model keeps
+ * its old name and collection.
+ *
+ *   date     Bangkok calendar date, stored as UTC midnight (the leave
+ *            convention: lib/leave/countLeave.js keyToDate)
+ *   hours    0.5–12, in 0.5 steps
+ *   tasks    "งานที่ทำ", one string per line (at least one — checked in lib/ot)
+ *   createdBy / updatedBy  User ids (updatedBy: who last edited — HR may edit
+ *            someone else's entry)
+ *
+ * Records written before round 45 have `reason` instead of tasks (shown as
+ * one task) and the removed approval fields status / approverId /
+ * approverNote / approvedAt, which stay in those documents untouched and
+ * are ignored.
+ */
 const OTRequestSchema = new mongoose.Schema({
   employeeId: {
     type: mongoose.Schema.Types.ObjectId,
@@ -17,19 +34,13 @@ const OTRequestSchema = new mongoose.Schema({
     required: true,
     min: 0.5,
     max: 12
-  },  // 0.5, 1, 1.5, 2, 2.5 ...
-  reason: { type: String, required: true },
-
-  status: {
-    type: String,
-    enum: ['pending', 'approved', 'rejected'],
-    default: 'pending'
   },
+  tasks: { type: [String], default: undefined },
+  // Before round 45: the free-text reason. Read-only now.
+  reason: { type: String },
 
-  approverId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  approverNote: { type: String },
-  approvedAt: { type: Date },
-
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true })
 
 OTRequestSchema.index({ employeeId: 1, date: -1 })

@@ -72,6 +72,7 @@ export const menuConfig = [
       link("leave.history", "ประวัติการลา", "/dashboard/leave/history", ClipboardList, "self_leave_history"),
       link("leave.balance", "วันลาคงเหลือ", "/dashboard/leave/balance", CalendarDays, "self_leave_balance"),
       link("leave.document", "เอกสารการลา", "/dashboard/leave/document", FileText, "self_leave_document"),
+      link("ot.mine", "OT ของฉัน", "/dashboard/ot", Clock, "self_ot", { exact: true }),
     ],
   },
   {
@@ -94,6 +95,7 @@ export const menuConfig = [
       link("hr.employee.list", "ข้อมูลพนักงาน", "/dashboard/hrm/employee", Users, "employees"),
       link("hr.orgchart", "โครงสร้างองค์กร", "/dashboard/hrm/orgchart", Network, "orgchart"),
       link("time.offsite-all", "คำขอทำงานนอกสถานที่ทั้งหมด", "/dashboard/offsite/all", FolderOpen, "offsite_hr"),
+      link("ot.all", "OT ทั้งหมด", "/dashboard/ot/all", Clock, "ot_all"),
       link("time.email-log", "บันทึกการส่งอีเมล", "/dashboard/offsite/all/email-log", Mail, "offsite_hr"),
       link("leave.calendar", "ปฏิทินการลา", "/dashboard/leave/calendar", CalendarRange, "leave_calendar"),
       link("leave.settings", "ตั้งค่าการลา", "/dashboard/leave/settings", SlidersHorizontal, "leave_settings"),
@@ -110,8 +112,6 @@ export const menuConfig = [
     children: [
       link("time.clock", "บันทึกเวลา", "/dashboard/attendance/clock", Timer, "self_clock"),
       link("time.my-attendance", "เวลาทำงานของฉัน", "/dashboard/attendance/my-attendance", CalendarDays, "self_attendance"),
-      link("time.ot", "แจ้ง OT", "/dashboard/attendance/ot", Clock, "self_ot"),
-      link("time.ot-approve", "อนุมัติ OT", "/dashboard/attendance/ot-approve", CheckSquare, "ot_approve"),
       link("time.shifts", "รูปแบบเวลาทำงาน", "/dashboard/attendance/shifts", AlarmClock, "shifts"),
       link("time.assign-shift", "กำหนดเวลาพนักงาน", "/dashboard/attendance/assign-shift", UserCog, "shift_assign"),
       link("time.report", "รายงานเวลาทำงาน", "/dashboard/attendance/report", BarChart2, "attendance_report"),

@@ -7,13 +7,14 @@
  * in the browser.
  *
  * KEYS ARE PERMANENT. They are stored on Role.pages documents in Mongo, so a
- * key is never renamed; rows may move between groups, labels may change.
+ * key is never renamed; rows may move between groups, labels may change. A
+ * key whose feature is removed goes to RETIRED_PAGE_KEYS below: stored roles
+ * and session tokens may still carry it, and it is then ignored.
  *
  * `match`:
  *   - 'exact'  → only the href itself.
  *   - 'prefix' → the href and its child routes. Segment-aware: '/x' matches
- *                '/x' and '/x/...', never '/x-y'. That is what keeps
- *                '/dashboard/attendance/ot' from swallowing '.../ot-approve'.
+ *                '/x' and '/x/...', never '/x-y'.
  *   - 'none'   → a SCOPE KEY. `href: null`; it widens what data a page or API
  *                returns and never resolves from a URL.
  *
@@ -39,12 +40,14 @@ export const HRMS_PAGES = [
       { key: "self_team", label: "ทีมของฉัน", href: "/dashboard/hrm/employee-my-team", match: "prefix" },
       { key: "self_clock", label: "บันทึกเวลา", href: "/dashboard/attendance/clock", match: "prefix", inDevelopment: true },
       { key: "self_attendance", label: "เวลาทำงานของฉัน", href: "/dashboard/attendance/my-attendance", match: "prefix", inDevelopment: true },
-      { key: "self_ot", label: "แจ้ง OT", href: "/dashboard/attendance/ot", match: "exact", inDevelopment: true },
       { key: "self_leave_request", label: "ขอลา", href: "/dashboard/leave/request", match: "prefix" },
       { key: "self_leave_history", label: "ประวัติการลา", href: "/dashboard/leave/history", match: "prefix" },
       { key: "self_leave_balance", label: "วันลาคงเหลือ", href: "/dashboard/leave/balance", match: "prefix" },
       { key: "leave_calendar", label: "ปฏิทินการลา", href: "/dashboard/leave/calendar", match: "prefix" },
       { key: "self_leave_document", label: "เอกสารการลา", href: "/dashboard/leave/document", match: "prefix" },
+      // Round 45: OT is a record (no approval). Own entries only; the old
+      // /dashboard/attendance/ot redirects here (next.config.mjs).
+      { key: "self_ot", label: "OT ของฉัน", href: "/dashboard/ot", match: "exact" },
       { key: "offsite_self", label: "ทำงานนอกสถานที่", href: "/dashboard/offsite", match: "prefix" },
     ],
   },
@@ -59,16 +62,16 @@ export const HRMS_PAGES = [
   {
     group: "เวลาทำงาน",
     pages: [
-      { key: "ot_approve", label: "อนุมัติ OT", href: "/dashboard/attendance/ot-approve", match: "prefix", inDevelopment: true },
       { key: "shifts", label: "รูปแบบเวลาทำงาน", href: "/dashboard/attendance/shifts", match: "prefix", inDevelopment: true },
       { key: "shift_assign", label: "กำหนดเวลาพนักงาน", href: "/dashboard/attendance/assign-shift", match: "prefix", inDevelopment: true },
       { key: "holidays", label: "วันหยุด", href: "/dashboard/attendance/holidays", match: "prefix", inDevelopment: true },
       { key: "attendance_report", label: "รายงานเวลาทำงาน", href: "/dashboard/attendance/report", match: "prefix", inDevelopment: true },
       // Read every off-site request (not drafts), print forms, see anyone's history.
       { key: "offsite_hr", label: "คำขอทำงานนอกสถานที่ทั้งหมด", href: "/dashboard/offsite/all", match: "prefix" },
+      // Round 45: everyone's OT records + Excel export (HR / superadmin).
+      { key: "ot_all", label: "OT ทั้งหมด (ดู/แก้ไข/ส่งออก Excel)", href: "/dashboard/ot/all", match: "prefix" },
       // Scope keys — widen data, never a route.
       { key: "scope_attendance_all", label: "ดูเวลาทำงานของพนักงานทุกคน", href: null, match: "none", inDevelopment: true },
-      { key: "scope_ot_all", label: "อนุมัติ OT ได้ทุกแผนก", href: null, match: "none", inDevelopment: true },
     ],
   },
   {
@@ -93,6 +96,15 @@ export const HRMS_PAGES = [
     ],
   },
 ];
+
+/**
+ * Keys of removed features. A stored Role document or a session token may
+ * still list one: canAccess never matches it (no page or API asks for it),
+ * the roles API drops it instead of rejecting the role (roleRules.js), and
+ * Role.pages prunes it on save.
+ *   ot_approve, scope_ot_all — OT approval, removed in round 45 (OT is a record).
+ */
+export const RETIRED_PAGE_KEYS = ["ot_approve", "scope_ot_all"];
 
 const FLAT_PAGES = HRMS_PAGES.flatMap((g) => g.pages);
 

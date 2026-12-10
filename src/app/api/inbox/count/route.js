@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * Every role has `dashboard`; each group checks its own permission.
  */
 export async function GET() {
-  const gate = await requireAnyPageApi(["dashboard", "offsite_self", "leave_approve", "ot_approve"]);
+  const gate = await requireAnyPageApi(["dashboard", "offsite_self", "leave_approve"]);
   if (gate.res) return gate.res;
   try {
     await dbConnect();

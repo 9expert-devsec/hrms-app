@@ -17,11 +17,6 @@ function departmentScope(user, allKey) {
   return { all: false, departmentIds: headedDepartmentIds(user) };
 }
 
-/** OT approval: scope_ot_all, else headed departments. */
-export function otScope(user) {
-  return departmentScope(user, "scope_ot_all");
-}
-
 /** Another employee's attendance: scope_attendance_all, else headed departments. */
 export function attendanceScope(user) {
   return departmentScope(user, "scope_attendance_all");
