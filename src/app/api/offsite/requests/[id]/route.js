@@ -7,6 +7,7 @@ import { requireAnyPageApi } from "@/lib/rbac/guard";
 import {
   getRequest,
   updateRequest,
+  amendRequest,
   sendInvitations,
   respondToInvitation,
   submitStep1,
@@ -42,10 +43,16 @@ export async function GET(_req, ctx) {
   return run("request GET", (session) => getRequest(session, id));
 }
 
-/** Edit (creator; draft or returned). Body: same shape as POST /api/offsite/requests. */
+/**
+ * Edit. Body: same shape as POST /api/offsite/requests.
+ *   (no action)      — creator; draft or returned (edit, then send)
+ *   action: "amend"  — round 46: the creator, HR or superadmin amend a sent
+ *                      request { …fields, members, leader, reason, revision, version }
+ */
 export async function PATCH(req, ctx) {
   const { id } = await ctx.params;
   const input = await req.json().catch(() => ({}));
+  if (input.action === "amend") return run("request amend", (session) => amendRequest(session, id, input));
   return run("request PATCH", (session) => updateRequest(session, id, input));
 }
 

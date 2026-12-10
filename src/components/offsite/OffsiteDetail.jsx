@@ -68,6 +68,12 @@ const EVENT_LABELS = {
   cancelled: "ยกเลิกคำขอ",
 };
 
+/** Amend events (round 46): "แก้ไขรายละเอียดโดย <name> · <date time>", the change lines, the reason. */
+const AMEND_EVENT_LABELS = {
+  amended_details: "แก้ไขรายละเอียด",
+  amended_members: "เปลี่ยนสมาชิก",
+};
+
 function Info({ label, children }) {
   return (
     <div>
@@ -313,8 +319,9 @@ export default function OffsiteDetail({ id }) {
               <Printer size={14} /> พิมพ์ / PDF
             </Button>
           )}
-          {v.canEdit && (
-            <Button variant="secondary" onClick={() => router.push(`/dashboard/offsite/${r._id}/edit`)}>
+          {/* canEdit: draft / returned (edit + resend); canAmend: a sent request (round 46). */}
+          {(v.canEdit || v.canAmend) && (
+            <Button variant="secondary" onClick={() => router.push(`/dashboard/offsite/${r._id}/edit`)} data-testid="offsite-edit">
               <Pencil size={14} /> แก้ไข
             </Button>
           )}
@@ -346,6 +353,13 @@ export default function OffsiteDetail({ id }) {
       </section>
 
       <ErrorBox>{error}</ErrorBox>
+
+      {/* C1: travel was amended after HR chose the allowance — HR only. */}
+      {v.travelReview && (
+        <div className="flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold" style={{ background: "#FEF3C7", border: "1px solid #FCD34D", color: "#92400E" }} role="status" data-testid="travel-review">
+          <AlertTriangle size={16} /> การเดินทางเปลี่ยน — ตรวจสอบเบี้ยเลี้ยง
+        </div>
+      )}
 
       {panel === "cancel" && (
         <ReasonForm label="เหตุผลที่ยกเลิก" confirmLabel="ยืนยันการยกเลิก" busy={busy === "cancel"} onClose={() => setPanel(null)} onSubmit={(reason) => act("cancel", { reason })} onEditingChange={editingSetter("reason-cancel")} />
@@ -648,12 +662,29 @@ export default function OffsiteDetail({ id }) {
       {/* ── History ───────────────────────────────── */}
       <Section title="ประวัติ">
         <ol className="space-y-1 text-xs" style={{ color: SLATE }}>
-          {[...r.events].reverse().map((e, i) => (
-            <li key={i}>
-              <span style={{ color: NAVY }}>{formatDateTimeTh(e.at)}</span> — {EVENT_LABELS[e.type] || e.type}
-              {e.detail ? `: ${e.detail}` : ""}
-            </li>
-          ))}
+          {[...r.events].reverse().map((e, i) =>
+            AMEND_EVENT_LABELS[e.type] ? (
+              <li key={i} className="rounded-lg px-3 py-2" style={{ background: "#F8FAFD" }} data-testid="amend-event">
+                <span className="font-semibold" style={{ color: NAVY }}>
+                  {AMEND_EVENT_LABELS[e.type]}โดย {e.byName || "-"}
+                </span>{" "}
+                · {formatDateTimeTh(e.at)}
+                {e.lines?.length > 0 && (
+                  <ul className="mt-1 list-disc pl-5" style={{ color: NAVY }}>
+                    {e.lines.map((line, j) => (
+                      <li key={j}>{line}</li>
+                    ))}
+                  </ul>
+                )}
+                {e.reason && <div className="mt-1">เหตุผล: {e.reason}</div>}
+              </li>
+            ) : (
+              <li key={i}>
+                <span style={{ color: NAVY }}>{formatDateTimeTh(e.at)}</span> — {EVENT_LABELS[e.type] || e.type}
+                {e.detail ? `: ${e.detail}` : ""}
+              </li>
+            )
+          )}
         </ol>
       </Section>
     </div>

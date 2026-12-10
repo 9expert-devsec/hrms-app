@@ -372,15 +372,112 @@ export const CHANGE_FIELD_LABELS = {
 /**
  * "สิ่งที่เปลี่ยนจากครั้งก่อน" as text lines (detail page and email). A leader
  * change is listed with names; summaries from before OS-4 carry it as the
- * plain "leader" field instead.
+ * plain "leader" field instead. An amend diff (diffAmend) also carries
+ * `details` { field: { from, to } } (display text): those fields read
+ * "วันที่ปฏิบัติงาน: 10 ธ.ค. 2569 → 12 ธ.ค. 2569"; without it the wording is
+ * unchanged ("แก้ไขวันที่ปฏิบัติงาน").
  */
 export function changeSummaryLines(s) {
   if (!s) return [];
   const leaderChange = s.leaderChange?.to ? `เปลี่ยนหัวหน้าทีม: ${s.leaderChange.from || "-"} → ${s.leaderChange.to}` : null;
+  const fieldLine = (f) => {
+    const d = s.details?.[f];
+    const label = CHANGE_FIELD_LABELS[f] || f;
+    return d && d.from != null && d.to != null ? `${label}: ${d.from || "-"} → ${d.to || "-"}` : `แก้ไข${label}`;
+  };
   return [
-    ...(s.fields || []).filter((f) => !(leaderChange && f === "leader")).map((f) => `แก้ไข${CHANGE_FIELD_LABELS[f] || f}`),
+    ...(s.fields || []).filter((f) => !(leaderChange && f === "leader")).map(fieldLine),
     ...(leaderChange ? [leaderChange] : []),
     ...(s.membersAdded || []).map((n) => `เพิ่มสมาชิก: ${n}`),
     ...(s.membersRemoved || []).map((n) => `นำสมาชิกออก: ${n}`),
   ];
 }
+
+/* ── amend a sent request (round 46) ──────────────────────────────
+ *
+ * Draft and returned requests keep the edit / resend flow (C0). Every other
+ * live status may be amended by the creator, HR (offsite_hr) or superadmin:
+ *   details only (C1, C5) → applied in place, signatures and status kept;
+ *   member set or leader changed → new members invited, all approval steps
+ *   sign again in order (lib/offsite.js amendRequest).
+ */
+
+/** C0: statuses the amend flow handles. Draft / returned use the old edit + resend; cancelled is final. */
+export const AMEND_STATUSES = ["inviting", "members_ready", "in_approval", "approved"];
+
+/** C1: "details" — editable without re-signing. Members, duties and the leader are not here (duties: C5). */
+export const AMEND_DETAIL_FIELDS = ["jobName", "workDate", "startTime", "endTime", "placeName", "address", "travelMode", "description", "note"];
+
+/** A stale amend (someone saved first). */
+export const AMEND_STALE_MESSAGE = "คำขอนี้ถูกแก้ไขไปแล้ว กรุณาโหลดใหม่";
+
+export const AMEND_REASON_MAX = 500;
+
+/** Who may amend: the creator, HR (offsite_hr), superadmin — and only in AMEND_STATUSES. */
+export function canAmendRequest({ status, isCreator = false, isHr = false, isSuperadmin = false } = {}) {
+  return AMEND_STATUSES.includes(status) && (isCreator || isHr || isSuperadmin);
+}
+
+/** A detail field as comparable text (dates "YYYY-MM-DD", travel as its sorted list). */
+function amendComparable(field, value) {
+  if (field === "workDate") return workDateInput(value) || clean(value);
+  if (field === "travelMode") return normalizeTravelModes(value).join(",");
+  return clean(value);
+}
+
+/** A detail value as shown in "เดิม: …" and the change lines; null for long text (description, note, address). */
+export function amendValueText(field, value) {
+  if (field === "workDate") {
+    const d = parseWorkDate(workDateInput(value) || clean(value));
+    return d ? formatWorkDateTh(d) : "-";
+  }
+  if (field === "travelMode") return travelModesText(value) || "-";
+  if (field === "description" || field === "note" || field === "address") return null;
+  return clean(value) || "-";
+}
+
+/**
+ * What an amend changes. `before` / `after`: { …AMEND_DETAIL_FIELDS, leader,
+ * members: [{ employee, duty, name }] }. Returns the ChangeSummary shape
+ * (fields, membersAdded / membersRemoved as names, memberSetChanged,
+ * leaderChange) plus `details` (from → to text), `addedIds`, `removedIds`
+ * and `changed`. A duty change alone is a details change (C5, field "duties").
+ */
+export function diffAmend(before = {}, after = {}) {
+  const fields = AMEND_DETAIL_FIELDS.filter((f) => amendComparable(f, before[f]) !== amendComparable(f, after[f]));
+  const details = {};
+  for (const f of fields) {
+    const from = amendValueText(f, before[f]);
+    const to = amendValueText(f, after[f]);
+    if (from != null && to != null) details[f] = { from, to };
+  }
+  const id = (m) => String(m?.employee || "");
+  const was = new Map((before.members || []).map((m) => [id(m), m]));
+  const now = new Map((after.members || []).map((m) => [id(m), m]));
+  const added = (after.members || []).filter((m) => !was.has(id(m)));
+  const removed = (before.members || []).filter((m) => !now.has(id(m)));
+  if ((after.members || []).some((m) => was.has(id(m)) && clean(was.get(id(m)).duty) !== clean(m.duty))) fields.push("duties");
+  const nameIn = (map, key) => map.get(key)?.name || "";
+  const leaderChange =
+    String(before.leader || "") !== String(after.leader || "")
+      ? { from: nameIn(was, String(before.leader || "")), to: nameIn(now, String(after.leader || "")) }
+      : undefined;
+  const memberSetChanged = added.length > 0 || removed.length > 0;
+  return {
+    fields,
+    details,
+    membersAdded: added.map((m) => m.name || ""),
+    membersRemoved: removed.map((m) => m.name || ""),
+    addedIds: added.map(id),
+    removedIds: removed.map(id),
+    memberSetChanged,
+    leaderChange,
+    changed: fields.length > 0 || memberSetChanged || !!leaderChange,
+  };
+}
+
+/** §2: adding / removing / replacing a member, or a new leader, makes every approver sign again. */
+export const amendNeedsResign = (diff) => !!diff && (diff.memberSetChanged || !!diff.leaderChange);
+
+/** C4: "เหตุผลการแก้ไข" is required when members change, optional otherwise. */
+export const amendReasonRequired = (diff) => amendNeedsResign(diff);

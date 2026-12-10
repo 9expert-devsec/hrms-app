@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { Loader2, Search, Send, Save, Trash2, Crown, UserPlus } from "lucide-react";
+import { ArrowLeft, Loader2, Search, Send, Save, Trash2, Crown, UserPlus } from "lucide-react";
+import OffsiteAmendForm from "./OffsiteAmendForm";
 import { Req, FieldError, ErrorSummary } from "../FormValidation";
 import { employeeDisplayName, employeeNameEn, employeeNameSearchText } from "@/lib/employeeName";
 import {
@@ -52,21 +54,33 @@ function fromRequest(r) {
   };
 }
 
-/** Edit page: load the request, then the form (creator only; draft or returned). */
+/**
+ * Edit page: load the request, then the form. Draft / returned (creator):
+ * the original form, unchanged (C0). A sent request the caller may amend
+ * (creator, HR, superadmin — round 46): the amend page.
+ */
 export function OffsiteEditLoader({ id }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => {
     api(`/api/offsite/requests/${id}`)
       .then((j) => {
-        if (!j.viewer.canEdit) setError("แก้ไขคำขอนี้ไม่ได้ (เฉพาะผู้สร้าง เมื่อเป็นฉบับร่างหรือถูกส่งกลับ)");
+        if (!j.viewer.canEdit && !j.viewer.canAmend) setError("แก้ไขคำขอนี้ไม่ได้ (เฉพาะผู้สร้างคำขอ ฝ่ายบุคคล หรือผู้ดูแลระบบ และคำขอต้องยังไม่ถูกยกเลิก)");
         else setData(j);
       })
       .catch((e) => setError(e.message));
   }, [id]);
-  if (error) return <ErrorBox>{error}</ErrorBox>;
-  if (!data) return <Loader2 className="animate-spin" size={18} />;
-  return <OffsiteForm request={data.request} />;
+
+  if (data && !data.viewer.canEdit) return <OffsiteAmendForm request={data.request} />;
+  return (
+    <div className="container mx-auto max-w-4xl space-y-6 px-6 py-6">
+      <Link href={`/dashboard/offsite/${id}`} className="touch-44 inline-flex items-center gap-1 text-sm" style={{ color: SLATE }}>
+        <ArrowLeft size={14} /> กลับ
+      </Link>
+      <h1 style={{ color: NAVY, fontSize: "1.5rem", fontWeight: 600 }}>แก้ไขคำขอทำงานนอกสถานที่</h1>
+      {error ? <ErrorBox>{error}</ErrorBox> : !data ? <Loader2 className="animate-spin" size={18} /> : <OffsiteForm request={data.request} />}
+    </div>
+  );
 }
 
 function Field({ k, label, required, errors, children }) {

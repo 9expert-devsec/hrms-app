@@ -5,7 +5,8 @@
  * buildOffsiteEmail(type, ctx) → { subject, html, text }
  *   ctx = { request (plain OffsiteRequest), recipientName, url,
  *           recipientIsCreator?, recipientIsLeader?,
- *           returnInfo?, changeSummary?, cancelReason? }
+ *           returnInfo?, changeSummary?, cancelReason?,
+ *           amend? { byName, lines, reason } — round-46 amend emails }
  */
 import { changeSummaryLines, formatWorkDateTh, travelModesText } from "../offsiteRules.js";
 
@@ -17,6 +18,10 @@ export const OFFSITE_EMAIL_TYPES = [
   "offsite_returned",
   "offsite_approved",
   "offsite_cancelled",
+  // Round 46 (amend a sent request)
+  "offsite_amended",
+  "offsite_removed",
+  "offsite_resign",
 ];
 
 const esc = (s) =>
@@ -84,7 +89,27 @@ const COPY = {
     intro: "คำขอทำงานนอกสถานที่ต่อไปนี้ถูกยกเลิกโดยผู้สร้างคำขอ ไม่ต้องดำเนินการใด ๆ เพิ่มเติม",
     button: "ดูคำขอ",
   }),
+  // C3: details-only amend — information only.
+  offsite_amended: (r, ctx) => ({
+    subject: `รายละเอียดงานมีการแก้ไข: ${r.jobName}`,
+    intro: `${ctx.amend?.byName || "ผู้มีสิทธิ์"} แก้ไขรายละเอียดของคำขอทำงานนอกสถานที่ที่คุณเกี่ยวข้อง ลายเซ็นเดิมยังคงอยู่ ไม่ต้องดำเนินการใด ๆ`,
+    button: "ดูคำขอ",
+  }),
+  // C3: removed from the members by an amend — information only.
+  offsite_removed: (r, ctx) => ({
+    subject: `คุณถูกนำออกจากคำขอ: ${r.jobName}`,
+    intro: `${ctx.amend?.byName || "ผู้มีสิทธิ์"} นำคุณออกจากรายชื่อสมาชิกของคำขอทำงานนอกสถานที่นี้ ไม่ต้องดำเนินการใด ๆ`,
+    button: "ดูคำขอทำงานนอกสถานที่ของฉัน",
+  }),
+  // The "your turn to sign" email after an amend changed the members (C2: sent as each step's turn comes).
+  offsite_resign: (r, ctx) => ({
+    subject: `ขอให้ลงนามใหม่: ${r.jobName}`,
+    intro: `ขอให้ลงนามใหม่เนื่องจากมีการเปลี่ยนสมาชิก — ลายเซ็นเดิมของผู้อนุมัติถูกล้างแล้ว กรุณาตรวจสอบสิ่งที่เปลี่ยนแล้วลงนาม${ctx.recipientIsLeader ? "ในฐานะหัวหน้าทีม (ขั้นที่ 1)" : "อนุมัติ"}อีกครั้ง`,
+    button: ctx.recipientIsLeader ? "ลงนามขั้นที่ 1" : "พิจารณาและลงนาม",
+  }),
 };
+
+const AMEND_TYPES = ["offsite_amended", "offsite_removed", "offsite_resign"];
 
 /** Extra lines (label, value) for some types. */
 function extraLines(type, ctx) {
@@ -93,13 +118,21 @@ function extraLines(type, ctx) {
     return [["ส่งกลับโดย", who], ["เหตุผล", ctx.returnInfo.reason]];
   }
   if (type === "offsite_cancelled" && ctx.cancelReason) return [["เหตุผลที่ยกเลิก", ctx.cancelReason]];
+  if (AMEND_TYPES.includes(type) && ctx.amend) {
+    return [["แก้ไขโดย", ctx.amend.byName || "-"], ...(ctx.amend.reason ? [["เหตุผลการแก้ไข", ctx.amend.reason]] : [])];
+  }
   return [];
 }
 
+/** { title, items } of the change list, or null. */
 function changeList(type, ctx) {
-  if (type !== "offsite_reconfirm" || !ctx.changeSummary) return [];
+  if (AMEND_TYPES.includes(type)) {
+    const items = ctx.amend?.lines || [];
+    return items.length ? { title: "สิ่งที่แก้ไข", items } : null;
+  }
+  if (type !== "offsite_reconfirm" || !ctx.changeSummary) return null;
   const items = changeSummaryLines(ctx.changeSummary);
-  return items.length ? items : ["ไม่มีการเปลี่ยนแปลงข้อมูล"];
+  return { title: "สิ่งที่เปลี่ยนจากครั้งก่อน", items: items.length ? items : ["ไม่มีการเปลี่ยนแปลงข้อมูล"] };
 }
 
 /** The team leader's name (step 1 approver, else the member entry). */
@@ -128,8 +161,8 @@ export function buildOffsiteEmail(type, ctx) {
   const rowsHtml = facts
     .map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#5E6A7E;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:4px 0;color:#0D1B2A">${esc(v)}</td></tr>`)
     .join("");
-  const changesHtml = changes.length
-    ? `<p style="margin:16px 0 4px;font-weight:bold;color:#0D1B2A">สิ่งที่เปลี่ยนจากครั้งก่อน</p><ul style="margin:0;padding-left:20px;color:#0D1B2A">${changes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>`
+  const changesHtml = changes
+    ? `<p style="margin:16px 0 4px;font-weight:bold;color:#0D1B2A">${esc(changes.title)}</p><ul style="margin:0;padding-left:20px;color:#0D1B2A">${changes.items.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>`
     : "";
 
   const html = `<!doctype html>
@@ -152,7 +185,7 @@ export function buildOffsiteEmail(type, ctx) {
     copy.intro,
     "",
     ...facts.map(([k, v]) => `${k}: ${v}`),
-    ...(changes.length ? ["", "สิ่งที่เปลี่ยนจากครั้งก่อน:", ...changes.map((c) => `- ${c}`)] : []),
+    ...(changes ? ["", `${changes.title}:`, ...changes.items.map((c) => `- ${c}`)] : []),
     "",
     `${copy.button}: ${ctx.url}`,
     "",

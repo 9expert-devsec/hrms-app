@@ -13,6 +13,14 @@ import { EMPLOYEE_NAME_FIELDS, employeeDisplayName, employeeFullNameTh } from "@
 import { signaturePngError } from "@/lib/signaturePng";
 import {
   ACTIVE_APPROVAL_STATUSES,
+  AMEND_REASON_MAX,
+  AMEND_STALE_MESSAGE,
+  AMEND_STATUSES,
+  amendNeedsResign,
+  amendReasonRequired,
+  canAmendRequest,
+  changeSummaryLines,
+  diffAmend,
   MEMBER_STATUS_LABELS,
   OFFSITE_STEP_DEPT_CODES,
   OFFSITE_STALE_MESSAGE,
@@ -113,9 +121,10 @@ function assertRevision(doc, revision) {
   if (revision != null && revision !== "" && Number(revision) !== Number(doc.revision || 0)) throw stale(OFFSITE_STALE_MESSAGE);
 }
 
-function addEvent(doc, session, type, detail = "") {
+/** `extra`: { byName, lines, reason } on amend events (round 46). */
+function addEvent(doc, session, type, detail = "", extra = {}) {
   const by = mongoose.isValidObjectId(session?.user?.id) ? session.user.id : null;
-  doc.events.push({ at: new Date(), by, type, detail });
+  doc.events.push({ at: new Date(), by, type, detail, ...extra });
 }
 
 /**
@@ -359,6 +368,7 @@ function takeSnapshot(doc) {
 
 function markReturned(doc, session, { step, byName, reason }) {
   doc.status = "returned";
+  doc.resign = null; // an amend's re-sign round ends here; the resend flow takes over
   doc.returnInfo = { at: new Date(), step, byName, reason, revision: doc.revision };
   doc.returnSnapshot = takeSnapshot(doc);
   addEvent(doc, session, "returned", step ? `ขั้นที่ ${step}: ${reason}` : reason);
@@ -444,6 +454,7 @@ async function activateNext(doc, session, { resolveHead }) {
     return;
   }
   doc.status = "approved";
+  doc.resign = null; // an amend's re-sign round is complete
   addEvent(doc, session, "approved");
 }
 
@@ -507,7 +518,16 @@ function viewerFlags(doc, empId, isCreator, user) {
     canEditHr: isActiveApprover && active === 3 && a.status === "pending",
     // Printable form: the creator, offsite_hr holders, superadmin.
     canPrint: isCreator || (hasHrView(user) && doc.status !== "draft") || user?.isSuperadmin === true,
+    // Amend a sent request (round 46): the creator, HR, superadmin; AMEND_STATUSES only.
+    canAmend: amendAllowed(doc, isCreator, user),
+    // C1: travel changed after HR chose the allowance — shown to HR only.
+    travelReview: !!doc.travelReviewAt && hasHrView(user),
   };
+}
+
+/** C0 / §2: may this caller amend the request (creator, offsite_hr, superadmin; AMEND_STATUSES)? */
+function amendAllowed(doc, isCreator, user) {
+  return canAmendRequest({ status: doc.status, isCreator, isHr: canAccess(user, "offsite_hr"), isSuperadmin: user?.isSuperadmin === true });
 }
 
 // `user` is session.user; every caller passes it (writes run with a session).
@@ -951,9 +971,135 @@ export async function cancelRequest(session, id, { reason } = {}) {
   assertFrom(doc, "cancel"); // the creator's own request: no revision check (cancelling is always about this request)
   const why = requireReason(reason, "ยกเลิก");
   doc.status = "cancelled";
+  doc.resign = null;
   addEvent(doc, session, "cancelled", why);
   await save(doc, session);
   return result(doc, emp, isCreator, session.user);
+}
+
+/* ── amend a sent request (round 46) ───────────────────────── */
+
+/** The request in diffAmend's shape (offsiteRules). */
+function amendShape(r) {
+  return {
+    jobName: r.jobName,
+    workDate: workDateInput(r.workDate),
+    startTime: r.startTime,
+    endTime: r.endTime,
+    placeName: r.placeName,
+    address: r.address,
+    travelMode: normalizeTravelModes(r.travelMode),
+    description: r.description,
+    note: r.note,
+    leader: str(r.leader),
+    members: (r.members || []).map((m) => ({ employee: str(m.employee), duty: m.duty, name: m.nameSnapshot })),
+  };
+}
+
+/**
+ * แก้ไข a sent request (round 46): the creator, HR (offsite_hr) or
+ * superadmin, in AMEND_STATUSES (C0: draft / returned keep updateRequest +
+ * sendInvitations). `input`: the form fields, members, leader, plus
+ * `reason`, `revision` and `version` (offsiteVersion) of the page — a stale
+ * page is 409 AMEND_STALE_MESSAGE.
+ *
+ *   details only (C1, a duty alone: C5) → fields applied; members,
+ *     approvals, signatures, status and revision untouched; sentDetailsKey
+ *     follows; event amended_details; FYI to members + approvers who signed.
+ *   members added / removed or leader changed → revision + 1; new members
+ *     invited (kept members keep their answer and signature); every approval
+ *     step that had moved → needs_resign (signatures cleared, self-approval
+ *     re-tagged when signed again); step 1 → the (new) leader; event
+ *     amended_members; status inviting while anyone is invited, else
+ *     members_ready (step 1 pending — the leader is emailed). The usual flow
+ *     then runs to approved; `resign` makes its "your turn" emails the
+ *     re-sign variant. Removed members get an FYI.
+ * Never touched: docNo, pastApprovers, hrSummary (C1: a travel change on a
+ * request whose allowance HR already chose sets travelReviewAt instead).
+ */
+export async function amendRequest(session, id, input = {}, opts) {
+  const deps = withDefaults(opts);
+  const { doc, emp, isCreator } = await loadOwn(session, id, { readOnly: true });
+  const user = session.user;
+  if (!(isCreator || canAccess(user, "offsite_hr") || user?.isSuperadmin === true)) {
+    throw new OffsiteError("เฉพาะผู้สร้างคำขอ ฝ่ายบุคคล หรือผู้ดูแลระบบเท่านั้นที่แก้ไขคำขอนี้ได้", 403);
+  }
+  if (!AMEND_STATUSES.includes(doc.status)) {
+    throw stale(
+      doc.status === "cancelled"
+        ? "คำขอนี้ถูกยกเลิกแล้ว แก้ไขไม่ได้"
+        : `คำขอสถานะ “${STATUS_LABELS[doc.status] || doc.status}” ใช้การแก้ไขแบบเดิม (แก้ไขแล้วส่งคำเชิญ)`
+    );
+  }
+  if (input.revision == null || input.revision === "" || Number(input.revision) !== Number(doc.revision || 0)) throw stale(AMEND_STALE_MESSAGE);
+  if (input.version && input.version !== offsiteVersion(doc)) throw stale(AMEND_STALE_MESSAGE);
+
+  const fields = readInput(input, doc.createdBy);
+  const wanted = (input.members || []).map((m) => ({ employee: str(m?.employee), duty: clean(m?.duty) }));
+  if (wanted.some((m) => !mongoose.isValidObjectId(m.employee))) throw new OffsiteError("รหัสพนักงานไม่ถูกต้อง", 400);
+  const old = new Map(doc.members.map((m) => [str(m.employee), m.toObject()]));
+  const newIds = wanted.map((m) => m.employee).filter((x) => !old.has(x));
+  const newEmps = newIds.length ? await Employee.find({ _id: { $in: newIds } }).select(`_id ${EMPLOYEE_NAME_FIELDS}`).lean() : [];
+  if (newEmps.length !== newIds.length) throw new OffsiteError("ไม่พบพนักงานบางคนที่เลือก", 400, { errors: { members: "ไม่พบพนักงานบางคนที่เลือก" } });
+  const newName = new Map(newEmps.map((e) => [str(e._id), nameOf(e)]));
+  const nameFor = (x) => old.get(x)?.nameSnapshot || newName.get(x) || "";
+
+  const leader = str(input.leader);
+  const diff = diffAmend(amendShape(doc), { ...fields, leader, members: wanted.map((m) => ({ ...m, name: nameFor(m.employee) })) });
+  if (!diff.changed) throw new OffsiteError("ไม่มีการเปลี่ยนแปลงข้อมูล", 400);
+  const reason = clean(input.reason);
+  if (amendReasonRequired(diff) && !reason) {
+    throw new OffsiteError("กรุณาระบุเหตุผลการแก้ไข (จำเป็นเมื่อเปลี่ยนสมาชิก)", 400, { errors: { reason: "กรุณาระบุเหตุผลการแก้ไข" } });
+  }
+  if (reason.length > AMEND_REASON_MAX) throw new OffsiteError(`เหตุผลยาวเกิน ${AMEND_REASON_MAX} ตัวอักษร`, 400, { errors: { reason: `เหตุผลยาวเกิน ${AMEND_REASON_MAX} ตัวอักษร` } });
+
+  const now = new Date();
+  const lines = changeSummaryLines(diff);
+  const byName = emp ? nameOf(emp) : clean(user?.name) || "ผู้ดูแลระบบ";
+  const extra = { byName, lines, reason };
+  if (diff.fields.includes("travelMode") && doc.hrSummary?.allowanceOption) doc.travelReviewAt = now; // C1
+  doc.set(fields);
+
+  if (!amendNeedsResign(diff)) {
+    // Details only: duties (C5) in place; answers, signatures, approvals, status and revision stay.
+    for (const m of doc.members) {
+      const w = wanted.find((x) => x.employee === str(m.employee));
+      if (w && w.duty !== m.duty) m.duty = w.duty;
+    }
+    if (doc.sentDetailsKey) doc.sentDetailsKey = detailsKey(doc); // a later resend must not see a pending change
+    addEvent(doc, session, "amended_details", lines.join(" · "), extra);
+  } else {
+    const revision = (doc.revision || 0) + 1;
+    doc.members = wanted.map((w) => {
+      const prev = old.get(w.employee);
+      if (prev) return { ...prev, duty: w.duty };
+      return { employee: w.employee, nameSnapshot: nameFor(w.employee), duty: w.duty, status: "invited", signature: "", respondedAt: null, declineReason: "", invitedInRevision: revision };
+    });
+    doc.leader = leader;
+    for (const a of doc.approvals) if (a.status !== "waiting") a.set({ status: "needs_resign", ...clearSign });
+    pointStep1AtLeader(doc);
+    doc.set({
+      revision,
+      sentDetailsKey: detailsKey(doc),
+      changeSummary: {
+        fromRevision: revision - 1,
+        toRevision: revision,
+        fields: diff.fields,
+        membersAdded: diff.membersAdded,
+        membersRemoved: diff.membersRemoved,
+        memberSetChanged: diff.memberSetChanged,
+        leaderChange: diff.leaderChange,
+      },
+      resign: { at: now, byName, lines, reason, revision },
+    });
+    addEvent(doc, session, "amended_members", lines.join(" · "), extra);
+    if (diff.addedIds.length) addEvent(doc, session, "invitations_sent", `ครั้งที่ ${revision}: เชิญสมาชิกใหม่ ${diff.addedIds.length} คน`);
+    if (allAccepted(doc)) await afterMembersAccepted(doc, session, deps); // → members_ready (step 1 re-signs)
+    else doc.status = "inviting";
+    doc.$locals.notifyExtra = { removed: diff.removedIds }; // C3: removal FYI (they are no longer on the request)
+  }
+  await save(doc, session);
+  return result(doc, emp, isCreator, user);
 }
 
 /* ── writes: approvers (steps 2–3) ─────────────────────────── */
@@ -986,6 +1132,7 @@ function applyHrSummary(doc, input = {}) {
     amountPerPerson: allowanceNeedsAmount(input.allowanceOption) ? Number(input.amountPerPerson) : null,
     note: clean(input.note),
   };
+  doc.travelReviewAt = null; // C1: HR has looked at the allowance again
 }
 
 /** Step 3 approver saves the HR section without approving. */

@@ -85,6 +85,26 @@ const EventSchema = new Schema(
     by: { type: Schema.Types.ObjectId, ref: "User", default: null },
     type: { type: String, required: true },
     detail: { type: String, default: "" },
+    // Amend events (round 46): who (name at the time), the change lines and the reason.
+    byName: { type: String, default: undefined },
+    lines: { type: [String], default: undefined },
+    reason: { type: String, default: undefined },
+  },
+  { _id: false }
+);
+
+/**
+ * An amend that changed the members (round 46): every step signs again and
+ * the "your turn" emails become the re-sign variant carrying these lines and
+ * the reason. Cleared when the request is approved, returned or cancelled.
+ */
+const ResignSchema = new Schema(
+  {
+    at: Date,
+    byName: String,
+    lines: { type: [String], default: [] },
+    reason: { type: String, default: "" },
+    revision: Number,
   },
   { _id: false }
 );
@@ -142,6 +162,10 @@ const OffsiteRequestSchema = new Schema(
     // Internal: details + members as they were when returned; compared on resend.
     returnSnapshot: { type: Schema.Types.Mixed, default: null },
     changeSummary: { type: ChangeSummarySchema, default: null },
+    resign: { type: ResignSchema, default: null },
+    // C1 (round 46): travel changed by an amend after HR chose the allowance —
+    // the detail page asks HR to check it. Cleared when HR saves the HR section.
+    travelReviewAt: { type: Date, default: null },
     events: { type: [EventSchema], default: [] },
   },
   { timestamps: true, optimisticConcurrency: true }
