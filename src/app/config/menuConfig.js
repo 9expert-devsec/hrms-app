@@ -99,6 +99,7 @@ export const menuConfig = [
       link("hr.orgchart", "โครงสร้างองค์กร", "/dashboard/hrm/orgchart", Network, "orgchart"),
       link("time.offsite-all", "คำขอทำงานนอกสถานที่ทั้งหมด", "/dashboard/offsite/all", FolderOpen, "offsite_hr"),
       link("ot.all", "OT ทั้งหมด", "/dashboard/ot/all", Clock, "ot_all"),
+      link("wfh.all", "Work from home ทั้งหมด", "/dashboard/wfh/all", House, "wfh_all"),
       link("time.email-log", "บันทึกการส่งอีเมล", "/dashboard/offsite/all/email-log", Mail, "offsite_hr"),
       link("leave.calendar", "ปฏิทินการลา", "/dashboard/leave/calendar", CalendarRange, "leave_calendar"),
       link("leave.settings", "ตั้งค่าการลา", "/dashboard/leave/settings", SlidersHorizontal, "leave_settings"),

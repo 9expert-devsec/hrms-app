@@ -69,7 +69,7 @@ export const SCOPE_LABELS = {
  * Keys flagged inDevelopment grant nothing to non-superadmins today
  * (access.js), so they do not widen the label.
  */
-export const COMPANY_PAGE_KEYS = ["employees", "offsite_hr", "ot_all"];
+export const COMPANY_PAGE_KEYS = ["employees", "offsite_hr", "ot_all", "wfh_all"];
 export const ACCOUNTS_PAGE_KEYS = ["users_manage"];
 export const HEADED_PAGE_KEYS = ["leave_approve"];
 export const SCOPE_KEY_LIST = SCOPE_KEYS.map((p) => p.key);

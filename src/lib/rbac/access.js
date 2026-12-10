@@ -83,6 +83,15 @@ export function canOpenLeavePrint(user) {
 const LEAVE_PRINT_RE = /^\/dashboard\/leave\/[^/]+\/print\/?$/;
 
 /**
+ * The WFH form (/dashboard/wfh/<id> and /dashboard/wfh/<id>/print, round 48):
+ * any signed-in user (every role has `dashboard`) — the page then applies the
+ * per-request rule (lib/wfh/document.js: requester, approver (1)/(2), HR
+ * signers, wfh_all) and 404s anyone else. An approver whose stored role lacks
+ * self_wfh still reaches a request they are named on.
+ */
+const WFH_DOC_RE = /^\/dashboard\/wfh\/[0-9a-f]{24}(\/print)?\/?$/i;
+
+/**
  * The printable off-site form (/dashboard/offsite/<id>/print) sits under the
  * offsite_self prefix but is also HR's: offsite_self OR offsite_hr may open
  * the page; lib/offsite.js getPrintable then decides per request.
@@ -98,5 +107,6 @@ export function canAccessPath(user, pathname) {
   if (OFFSITE_PRINT_RE.test(pathname || "")) return OFFSITE_PRINT_PAGES.some((key) => canAccess(user, key));
   if (EMAIL_LOG_RE.test(pathname || "")) return canOpenEmailLog(user);
   if (LEAVE_PRINT_RE.test(pathname || "")) return canOpenLeavePrint(user);
+  if (WFH_DOC_RE.test(pathname || "")) return canAccess(user, "dashboard");
   return canOpenPage(user, resolvePageKey(pathname));
 }

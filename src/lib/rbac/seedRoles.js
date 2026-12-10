@@ -64,6 +64,7 @@ export const SEED_ROLES = [
       "scope_leave_documents_all",
       "offsite_hr",
       "ot_all",
+      "wfh_all",
     ],
     isSystem: true,
     isSuperadmin: false,

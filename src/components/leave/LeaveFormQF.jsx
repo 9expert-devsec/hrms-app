@@ -38,8 +38,8 @@ const MONTHS_LONG = ["มกราคม", "กุมภาพันธ์", "�
 const MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
 /** Baseline below the top of a 16-pt line box, Angsana New 11.9 pt. */
-const BL = 10.5;
-const BASE_PT = 11.9;
+export const BL = 10.5;
+export const BASE_PT = 11.9;
 
 // "ขอ" rows: baseline, form category.
 const TYPE_ROWS = [
@@ -95,7 +95,7 @@ function timeText(f) {
 }
 
 /** One line of tab stops whose baseline is at page y `y`. */
-function Row({ y, children, ...rest }) {
+export function Row({ y, children, ...rest }) {
   return (
     <div className="lf-line" style={{ top: pt(y - BL) }} {...rest}>
       <Stops base={0}>{children}</Stops>
@@ -104,14 +104,14 @@ function Row({ y, children, ...rest }) {
 }
 
 /** Free text whose baseline is at page y `y`, left edge at x `x`. */
-const T = ({ x, y, children, className = "" }) => (
+export const T = ({ x, y, children, className = "" }) => (
   <span className={`lf-at ${className}`} style={{ left: pt(x), top: pt(y - BL) }}>
     {children}
   </span>
 );
 
 /** "( name )": the name centred on the dots between the parentheses. */
-const NameRow = ({ y, from, to, name }) => (
+export const NameRow = ({ y, from, to, name }) => (
   <Row y={y}>
     <L at={from} to={from + 4}>
       (
@@ -128,7 +128,7 @@ const NameRow = ({ y, from, to, name }) => (
  * dots run unbroken under it; printSignatures prepares and places the image
  * (kind "leave": ≤ 110 × 28 pt — the off-site approvals' height).
  */
-const Sign = ({ y, from, to, src, testid }) => (
+export const Sign = ({ y, from, to, src, testid }) => (
   <span className="lf-sig" style={{ left: pt(from), width: pt(to - from), top: pt(y - SIG_BASE) }} data-testid={testid}>
     {src ? <img src={src} alt="" className="lf-sig-img" data-sig="leave" /> : null}
     <span className="pf-sign-dots lf-sig-dots">{DOT_FILL}</span>
@@ -488,8 +488,8 @@ export default function LeaveFormQF({ form: f, hoursPerDay = 8, testid = "leave-
 
 /** Baselines below the top of their line boxes (Chromium, Angsana New), for the other sizes. */
 const TH_BL = 7.5; // 8.5 pt bold in an 11-pt box
-const NOTE_BL = 9; // 10.2 pt bold in a 14-pt box
-const SELF_BL = 7.9; // 9 pt in a 12-pt box
+export const NOTE_BL = 9; // 10.2 pt bold in a 14-pt box
+export const SELF_BL = 7.9; // 9 pt in a 12-pt box
 /** Fill-in values sit this far above their dots' baseline (see the header). */
 const LIFT = 3.5;
 

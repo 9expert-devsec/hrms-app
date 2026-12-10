@@ -72,6 +72,8 @@ export const HRMS_PAGES = [
       { key: "offsite_hr", label: "คำขอทำงานนอกสถานที่ทั้งหมด", href: "/dashboard/offsite/all", match: "prefix" },
       // Round 45: everyone's OT records + Excel export (HR / superadmin).
       { key: "ot_all", label: "OT ทั้งหมด (ดู/แก้ไข/ส่งออก Excel)", href: "/dashboard/ot/all", match: "prefix" },
+      // Round 48: everyone's Work from home requests + Excel export (HR / superadmin).
+      { key: "wfh_all", label: "Work from home ทั้งหมด (ดู/ส่งออก Excel)", href: "/dashboard/wfh/all", match: "prefix" },
       // Scope keys — widen data, never a route.
       { key: "scope_attendance_all", label: "ดูเวลาทำงานของพนักงานทุกคน", href: null, match: "none", inDevelopment: true },
     ],

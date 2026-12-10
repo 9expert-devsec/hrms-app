@@ -3,7 +3,7 @@ import LeaveSettings from "@/models/LeaveSettings";
 import { runAfterResponse } from "@/lib/mail/postmark";
 import { buildLeaveEmail } from "@/lib/mail/leaveTemplates";
 import { HOURS_PER_DAY } from "@/lib/leave/countLeave";
-import { addStepEmails, deliverPlan, emailPlan, requesterNameOf } from "@/lib/approvalFlow/notify";
+import { addCancelEmails, addStepEmails, deliverPlan, emailPlan, requesterNameOf } from "@/lib/approvalFlow/notify";
 
 /**
  * Leave email notifications — the ONE place they are decided (same pattern
@@ -30,16 +30,7 @@ const str = (v) => (v == null ? "" : String(v));
 /** [{ type, employeeId }] for one event, de-duplicated. */
 export function planLeaveEmails(leave, event, hrSignerIds = []) {
   const { plan, add } = emailPlan();
-  if (addStepEmails(add, leave, event, hrSignerIds, "leave")) return plan;
-  if (event === "cancel_requested") {
-    for (const id of hrSignerIds) add("leave_cancel_pending", id);
-  } else if (event === "cancel_approved") {
-    add("leave_cancel_approved", leave.employeeId);
-    // FYI to the step-1 decider (none for an auto-approved step 1).
-    if (!leave.step1?.auto && str(leave.step1?.employeeId) !== str(leave.employeeId)) add("leave_cancel_fyi", leave.step1?.employeeId);
-  } else if (event === "cancel_rejected") {
-    add("leave_cancel_rejected", leave.employeeId);
-  }
+  if (!addStepEmails(add, leave, event, hrSignerIds, "leave")) addCancelEmails(add, leave, event, hrSignerIds, "leave");
   return plan;
 }
 

@@ -90,11 +90,16 @@ const WfhRequestSchema = new Schema(
       default: null,
     },
     withdrawnAt: { type: Date, default: null },
-    // Round 48: cancelling after final approval (same shape as Leave.cancelRequest). Unused in round 47.
+    // Cancelling after final approval (round 48; lib/approvalFlow/cancel.js): the
+    // requester OR approver (1)/(2) asks, an HR signer decides. Same shape as
+    // Leave.cancelRequest, plus who asked.
     cancelRequest: {
       type: new Schema(
         {
           requestedBy: { type: Schema.Types.ObjectId, ref: "User" },
+          requestedByEmployeeId: { type: Schema.Types.ObjectId, ref: "Employee" },
+          requestedByName: String,
+          requestedByRole: { type: String, enum: ["owner", "approver1", "approver2"] },
           requestedAt: Date,
           reason: String,
           decidedBy: { type: Schema.Types.ObjectId, ref: "User" },

@@ -443,12 +443,9 @@ function LeaveDetail({ d, onDone }) {
       {/* Secondary buttons */}
       <div className="mt-4 flex flex-wrap gap-2">
         {isWfh ? (
-          // The WFH form page comes in round 48.
-          <span title="มาในรอบถัดไป" className="inline-flex">
-            <button type="button" className={BTN_SECONDARY} disabled aria-disabled="true" data-testid="detail-wfh-form">
-              <FileText size={16} /> ดูแบบฟอร์ม WFH
-            </button>
-          </span>
+          <a href={`/dashboard/wfh/${l._id}`} className={BTN_SECONDARY} data-testid="detail-wfh-form">
+            <FileText size={16} /> ดูแบบฟอร์ม WFH
+          </a>
         ) : (
           <>
             <a href={`/dashboard/leave/document?id=${l._id}`} className={BTN_SECONDARY} data-testid="detail-document">
@@ -816,9 +813,14 @@ function HrPanel({ d, onDone }) {
   );
 }
 
-/** คำขอยกเลิกใบลา (HR signers): approve → cancelled, days back; reject → approved. */
+/**
+ * คำขอยกเลิก (HR signers): approve → cancelled (leave: days back); reject → approved.
+ * Round 48: a WFH item has no "คืนวันลา" box and shows who asked (the requester
+ * or approver (1)/(2)); the leave panel is unchanged.
+ */
 function CancelPanel({ d, onDone }) {
   const l = d.leave;
+  const isWfh = l.kind === "wfh";
   const cr = l.cancelRequest || {};
   const amt = (h) => formatLeaveAmount(h, { hoursPerDay: d.hoursPerDay });
   const [note, setNote] = useState("");
@@ -827,7 +829,7 @@ function CancelPanel({ d, onDone }) {
   const decide = async (decision) => {
     setBusy(true);
     setError("");
-    const { ok, json } = await callJson(`/api/leave/${l._id}/cancel-decision`, {
+    const { ok, json } = await callJson(`/api/${kindText(l.kind).api}/${l._id}/cancel-decision`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ decision, note, revision: l.revision }),
@@ -835,39 +837,46 @@ function CancelPanel({ d, onDone }) {
     if (!ok) {
       setBusy(false);
       setError(json.message || "เกิดข้อผิดพลาด กรุณาลองใหม่");
-      if (json.message === "ใบลานี้ถูกดำเนินการไปแล้ว") setTimeout(onDone, 1200);
+      if (ALREADY_ACTED.includes(json.message)) setTimeout(onDone, 1200);
       return;
     }
     await onDone();
   };
   return (
     <section className={PANEL} style={PANEL_BG} data-testid="panel-cancel">
-      <h3 className="text-[15px] font-bold" style={{ color: NAVY }}>คำขอยกเลิกใบลา</h3>
+      <h3 className="text-[15px] font-bold" style={{ color: NAVY }}>{isWfh ? "คำขอยกเลิก Work from home" : "คำขอยกเลิกใบลา"}</h3>
       <p className="mt-3 flex items-start gap-2 rounded-xl bg-white px-3 py-2.5 text-[13px]" style={{ color: SLATE }}>
         <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
-        ใบลานี้อนุมัติแล้วเมื่อ {thaiDateShort(l.hr?.at, { weekday: false })} — ผู้ขอยื่นขอยกเลิก {thaiDateShort(cr.requestedAt, { weekday: false })}
+        {isWfh ? "คำขอนี้" : "ใบลานี้"}อนุมัติแล้วเมื่อ {thaiDateShort(l.hr?.at, { weekday: false })} — {isWfh ? "ยื่นขอยกเลิก" : "ผู้ขอยื่นขอยกเลิก"} {thaiDateShort(cr.requestedAt, { weekday: false })}
       </p>
+      {isWfh && (
+        <p className="mt-3 rounded-xl bg-white px-3 py-2.5 text-[13px]" style={{ color: NAVY }} data-testid="cancel-asker">
+          ขอยกเลิกโดย <b>{cr.requestedByName || l.employee.name}</b> ({cr.requestedByText || "ผู้ขอ"})
+        </p>
+      )}
       <div className="mt-3 rounded-xl bg-white px-3 py-2.5">
         <p className="text-[12px]" style={{ color: SLATE }}>เหตุผลที่ขอยกเลิก</p>
         <p className="mt-0.5 break-words text-[14px] font-semibold" style={{ color: NAVY }} data-testid="cancel-reason-text">{cr.reason || "-"}</p>
       </div>
-      <div className="mt-3 rounded-xl px-3 py-2.5 text-[13px]" style={{ background: "#DCFCE7", color: "#166534" }} data-testid="cancel-restore">
-        <p className="font-bold">เมื่ออนุมัติการยกเลิก</p>
-        <p className="mt-1 flex justify-between gap-3">
-          <span>คืนวันลา · {l.leaveTypeName}</span>
-          <span className="font-bold">+{amt(l.totalHours)}</span>
-        </p>
-        {d.quota && (
-          <p className="flex justify-between gap-3">
-            <span>คงเหลือ</span>
-            <span className="font-bold">{amt(d.quota.after)} → {amt(d.quota.before)}</span>
+      {!isWfh && (
+        <div className="mt-3 rounded-xl px-3 py-2.5 text-[13px]" style={{ background: "#DCFCE7", color: "#166534" }} data-testid="cancel-restore">
+          <p className="font-bold">เมื่ออนุมัติการยกเลิก</p>
+          <p className="mt-1 flex justify-between gap-3">
+            <span>คืนวันลา · {l.leaveTypeName}</span>
+            <span className="font-bold">+{amt(l.totalHours)}</span>
           </p>
-        )}
-      </div>
+          {d.quota && (
+            <p className="flex justify-between gap-3">
+              <span>คงเหลือ</span>
+              <span className="font-bold">{amt(d.quota.after)} → {amt(d.quota.before)}</span>
+            </p>
+          )}
+        </div>
+      )}
       {d.actions.cancelSelf && (
         <p className="mt-3 flex items-start gap-2 rounded-xl px-3 py-2.5 text-[13px] font-medium" style={{ background: "#FEF3C7", color: "#92400E" }} data-testid="cancel-self-warning">
           <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
-          คุณกำลังอนุมัติใบลาของตนเอง — จะบันทึกว่าอนุมัติตนเอง
+          {kindText(l.kind).ownHr}
         </p>
       )}
       <textarea
@@ -887,7 +896,7 @@ function CancelPanel({ d, onDone }) {
           ปฏิเสธคำขอ
         </button>
         <button type="button" className={BTN_PRIMARY} onClick={() => decide("approved")} disabled={busy} data-testid="cancel-approve">
-          {busy ? <Loader2 size={16} className="animate-spin" /> : <Undo2 size={16} />} อนุมัติยกเลิก · คืนวันลา
+          {busy ? <Loader2 size={16} className="animate-spin" /> : <Undo2 size={16} />} {isWfh ? "อนุมัติการยกเลิก" : "อนุมัติยกเลิก · คืนวันลา"}
         </button>
       </div>
     </section>

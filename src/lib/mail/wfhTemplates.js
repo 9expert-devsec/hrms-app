@@ -10,7 +10,25 @@ import { formatLeaveAmount, leavePeriodText } from "../leave/format.js";
 import { STEP_LABELS } from "../leave/flow.js";
 import { wfhReasonText } from "../wfh/rules.js";
 
-export const WFH_EMAIL_TYPES = ["wfh_approval_pending", "wfh_hr_pending", "wfh_ack_pending", "wfh_returned", "wfh_approved"];
+export const WFH_EMAIL_TYPES = [
+  "wfh_approval_pending",
+  "wfh_hr_pending",
+  "wfh_ack_pending",
+  "wfh_returned",
+  "wfh_approved",
+  // Round 48: cancel after approval
+  "wfh_cancel_pending",
+  "wfh_cancel_approved",
+  "wfh_cancel_fyi",
+  "wfh_cancel_rejected",
+];
+
+/** Who asked to cancel, for the copy: "ผู้ขอ" or the approver's name. */
+const askerText = (r) => {
+  const c = r.cancelRequest || {};
+  if (!c.requestedByRole || c.requestedByRole === "owner") return "ผู้ขอ";
+  return `${c.requestedByName || "ผู้บังคับบัญชา"} (ผู้อนุมัติ ${c.requestedByRole === "approver2" ? 2 : 1})`;
+};
 
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -57,6 +75,26 @@ const COPY = {
     ],
     button: "ดูคำขอ Work from home",
   }),
+  wfh_cancel_pending: (ctx) => ({
+    subject: `มีคำขอยกเลิก Work from home: ${ctx.requesterName}`,
+    intro: [`${askerText(ctx.request)} ขอยกเลิก Work from home ของ ${ctx.requesterName} ที่อนุมัติแล้ว กรุณาพิจารณา`],
+    button: "พิจารณาคำขอยกเลิก",
+  }),
+  wfh_cancel_approved: () => ({
+    subject: "อนุมัติการยกเลิก Work from home แล้ว",
+    intro: ["ฝ่ายบุคคลอนุมัติการยกเลิก Work from home ของคุณแล้ว"],
+    button: "ดูแบบฟอร์ม WFH",
+  }),
+  wfh_cancel_fyi: (ctx) => ({
+    subject: `แจ้งเพื่อทราบ: Work from home ของ ${ctx.requesterName} ถูกยกเลิก`,
+    intro: [`Work from home ของ ${ctx.requesterName} ถูกยกเลิกแล้ว (ฝ่ายบุคคลอนุมัติการยกเลิก) ไม่ต้องดำเนินการใด ๆ`],
+    button: "ดูแบบฟอร์ม WFH",
+  }),
+  wfh_cancel_rejected: (ctx) => ({
+    subject: "คำขอยกเลิก Work from home ไม่ได้รับอนุมัติ",
+    intro: [`ฝ่ายบุคคลไม่อนุมัติคำขอยกเลิก Work from home ของ ${ctx.requesterName} — คำขอยังมีผลตามเดิม`],
+    button: "ดูแบบฟอร์ม WFH",
+  }),
 };
 
 function facts(type, ctx) {
@@ -66,6 +104,12 @@ function facts(type, ctx) {
     ["ช่วงวันที่", leavePeriodText(r)],
     ["จำนวน", formatLeaveAmount(r.totalHours, { unit: r.unit, hoursPerDay: ctx.hoursPerDay })],
   ];
+  if (type.startsWith("wfh_cancel")) {
+    if (r.cancelRequest?.reason) rows.push(["เหตุผลที่ขอยกเลิก", r.cancelRequest.reason]);
+    if (type === "wfh_cancel_pending") rows.push(["ขอยกเลิกโดย", askerText(r)]);
+    if (type === "wfh_cancel_rejected") rows.push(["หมายเหตุจากฝ่ายบุคคล", r.cancelRequest?.note || "-"]);
+    return rows;
+  }
   if (type !== "wfh_returned" && type !== "wfh_approved") {
     rows.push(["สาเหตุ", wfhReasonText(r)]);
     rows.push(["ณ ที่อยู่", r.workAddress || "-"]);

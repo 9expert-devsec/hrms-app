@@ -39,6 +39,58 @@ export const WFH_CONTACT_MAX = 100;
 export const WFH_BLOCKING_STATUSES = ["pending_approval", "pending_hr", "approved", "cancel_requested"];
 export const LEAVE_BLOCKING_STATUSES = ["pending_approval", "pending_hr", "approved", "cancel_requested"];
 
+/* ── Work from home ทั้งหมด (HR, round 48) ─────────────────────── */
+
+/** The status filter: its label and the statuses it covers (a pending cancel is still in effect → อนุมัติแล้ว). */
+export const WFH_STATUS_FILTERS = {
+  all: { label: "ทั้งหมด", statuses: null },
+  pending: { label: "รออนุมัติ", statuses: ["pending_approval", "pending_hr"] },
+  approved: { label: "อนุมัติแล้ว", statuses: ["approved", "cancel_requested"] },
+  returned: { label: "ส่งกลับแก้ไข", statuses: ["returned"] },
+  cancelled: { label: "ยกเลิก", statuses: ["cancelled"] },
+};
+/** Approved WFH that is in effect (counts for "WFH วันนี้"). */
+export const WFH_IN_EFFECT = ["approved", "cancel_requested"];
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+const bangkokToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+
+/** The current Bangkok month as { from, to } date keys. */
+export function currentMonthRange(today = bangkokToday()) {
+  const [y, m] = today.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const mm = String(m).padStart(2, "0");
+  return { from: `${y}-${mm}-01`, to: `${y}-${mm}-${String(last).padStart(2, "0")}` };
+}
+
+/**
+ * Filters of Work from home ทั้งหมด from URL params (or an object):
+ * { q, dept, from, to, status, page }. from / to default to the current
+ * month and are swapped when reversed.
+ */
+export function readWfhFilters(params) {
+  const get = (k) => String((typeof params?.get === "function" ? params.get(k) : params?.[k]) ?? "");
+  const month = currentMonthRange();
+  let from = DATE_KEY.test(get("from")) ? get("from") : month.from;
+  let to = DATE_KEY.test(get("to")) ? get("to") : month.to;
+  if (from > to) [from, to] = [to, from];
+  return {
+    q: get("q").trim(),
+    dept: get("dept").trim(),
+    from,
+    to,
+    status: WFH_STATUS_FILTERS[get("status")] ? get("status") : "all",
+    page: Math.max(1, Number.parseInt(get("page"), 10) || 1),
+  };
+}
+
+/** "เต็มวัน" / "ครึ่งวันเช้า" / "ครึ่งวันบ่าย" / "ช่วงเวลา 13:00–16:00" (the export's รูปแบบ). */
+export function wfhUnitText(r) {
+  if (r?.unit === "half_day") return r.halfDayPeriod === "afternoon" ? "ครึ่งวันบ่าย" : "ครึ่งวันเช้า";
+  if (r?.unit === "hourly") return `ช่วงเวลา ${r.startTime || ""}–${r.endTime || ""}`;
+  return "เต็มวัน";
+}
+
 /** "ไม่สบาย: ไข้หวัด มีไข้ต่ำ" */
 export const wfhReasonText = (r) => `${WFH_REASON_SHORT[r?.reasonType] || "-"}${r?.reasonDetail ? `: ${r.reasonDetail}` : ""}`;
 

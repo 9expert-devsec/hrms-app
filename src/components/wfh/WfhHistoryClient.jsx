@@ -63,7 +63,7 @@ export default function WfhHistoryClient() {
                   return (
                     <tr key={r._id} style={{ borderTop: `1px solid ${LINE}`, color: NAVY }} data-testid="wfh-history-row">
                       <td className="px-4 py-3">
-                        <Link href={`/dashboard/wfh?id=${r._id}`} className="underline-offset-2 hover:underline">{leavePeriodText(r)}</Link>
+                        <Link href={`/dashboard/wfh/${r._id}`} className="underline-offset-2 hover:underline">{leavePeriodText(r)}</Link>
                       </td>
                       <td className="px-4 py-3">{formatLeaveAmount(r.totalHours, { unit: r.unit, hoursPerDay: data.hoursPerDay })}</td>
                       <td className="px-4 py-3">{WFH_REASON_SHORT[r.reasonType] || "-"}</td>

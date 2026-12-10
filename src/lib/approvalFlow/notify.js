@@ -52,6 +52,35 @@ export function addStepEmails(add, doc, event, hrSignerIds, p) {
   return true;
 }
 
+/**
+ * Adds the cancel-after-approval emails (round 42, shared since round 48):
+ *   cancel_requested → HR signers                                  (<p>_cancel_pending)
+ *   cancel_approved  → requester                                   (<p>_cancel_approved)
+ *                      + FYI: the approver who asked, or (asked by
+ *                      the requester) the step-1 decider            (<p>_cancel_fyi)
+ *   cancel_rejected  → whoever asked (the requester when the
+ *                      record does not say), with the note        (<p>_cancel_rejected)
+ * A leave's cancelRequest never names who asked (the owner always does), so
+ * its emails are exactly round 42's. Returns true for a cancel event.
+ */
+export function addCancelEmails(add, doc, event, hrSignerIds, p) {
+  const askedBy = doc.cancelRequest?.requestedByEmployeeId || null;
+  const byApprover = !!askedBy && str(askedBy) !== str(doc.employeeId);
+  if (event === "cancel_requested") {
+    for (const id of hrSignerIds) add(`${p}_cancel_pending`, id);
+  } else if (event === "cancel_approved") {
+    add(`${p}_cancel_approved`, doc.employeeId);
+    if (byApprover) add(`${p}_cancel_fyi`, askedBy);
+    // FYI to the step-1 decider (none for an auto-approved step 1).
+    else if (!doc.step1?.auto && str(doc.step1?.employeeId) !== str(doc.employeeId)) add(`${p}_cancel_fyi`, doc.step1?.employeeId);
+  } else if (event === "cancel_rejected") {
+    add(`${p}_cancel_rejected`, askedBy || doc.employeeId);
+  } else {
+    return false;
+  }
+  return true;
+}
+
 const NAME_FIELDS = "email userId firstName lastName titleTh firstNameTh lastNameTh nickName";
 const nameOf = (emp) => (emp ? employeeFullNameTh(emp) || employeeDisplayName(emp) || "" : "");
 

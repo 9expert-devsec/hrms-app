@@ -387,6 +387,7 @@ function ViewCard({ r, amount, onWithdraw, error }) {
       </dl>
       {error && <p role="alert" className="mt-3 text-[14px] font-medium" style={{ color: RED }}>{error}</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <Link href={`/dashboard/wfh/${r._id}`} className={BTN_SECONDARY} data-testid="wfh-view-form">ดูแบบฟอร์ม WFH</Link>
         <Link href="/dashboard/wfh" className={BTN_SECONDARY}>ขอ WFH ใหม่</Link>
         {WITHDRAWABLE_STATUSES.includes(r.status) && (
           <button type="button" onClick={onWithdraw} className={BTN_SECONDARY} data-testid="wfh-withdraw">ยกเลิกคำขอ</button>
@@ -409,7 +410,7 @@ function MyWfhCard({ ctx, amount }) {
           {ctx.mine.map((r) => (
             <li key={r._id}>
               <Link
-                href={`/dashboard/wfh?id=${r._id}`}
+                href={`/dashboard/wfh/${r._id}`}
                 className={`flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 ${FOCUS}`}
                 style={{ border: `${r._id === current ? 2 : 1}px solid ${r._id === current ? BLUE : LINE}`, margin: r._id === current ? 0 : 1 }}
                 data-testid="wfh-mine-row"

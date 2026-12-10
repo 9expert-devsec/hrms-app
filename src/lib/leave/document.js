@@ -7,7 +7,8 @@ import Employee from "@/models/Employee";
 import Department from "@/models/Department";
 import { canSeeLeaveDocument } from "@/lib/rbac/leaveScope";
 import { getOwnEmployee } from "@/lib/rbac/scopeQueries";
-import { FORM_CATEGORIES, approverMode } from "@/lib/leaveRules";
+import { FORM_CATEGORIES } from "@/lib/leaveRules";
+import { formStep, historyPeople, historyTimeline, singleApproverMirrorsBox2 } from "@/lib/approvalFlow/document";
 import { EMPLOYEE_NAME_FIELDS, employeeDisplayName, employeeFullNameTh } from "@/lib/employeeName";
 import { HOURS_PER_DAY, dateKeyOf } from "@/lib/leave/countLeave";
 import { LeaveError } from "@/lib/leave/requests";
@@ -45,53 +46,11 @@ export function leaveCode(leave) {
  */
 export const formRowOf = (category) => (FORM_CATEGORIES.includes(category) && category !== "other" ? category : "other");
 
-/**
- * Round-44 ruling: an employee with ONE approver — only approver (1) set, or
- * (1) and (2) the same person (approverMode "single" on the leave's approver
- * snapshot) — has nobody to acknowledge (round 41 creates no ack task and
- * sends no ack email), so on QF-HRD-001 box 2 mirrors box 1: ticked รับทราบ,
- * the same signature, name and date. Only once step 1 is APPROVED (returned
- * or pending → box 2 stays empty); never for auto-approve. Render-time only:
- * nothing is written to the leave. Two different approvers: box 2 is filled
- * by the real acknowledgement alone.
- */
-export function singleApproverMirrorsBox2(leave) {
-  if (!leave || leave.autoApproved || leave.step1?.auto) return false;
-  if (approverMode(leave.approver1Id, leave.approver2Id) !== "single") return false;
-  return leave.step1?.decision === "approved";
-}
-
-const step = (s) => (s ? { name: s.name || "", at: iso(s.at), signature: s.signature || "", note: s.note || "", decision: s.decision || null, role: s.role || null, auto: !!s.auto, selfApproved: !!s.selfApproved } : null);
-
-/** Timeline items from the history: completed events, newest last. */
-function timeline(leave, namesByUser, empIdByUser) {
-  const roleNo = (uid) => (str(empIdByUser.get(str(uid))) === str(leave.approver1Id) ? 1 : 2);
-  const out = [];
-  for (const h of leave.history || []) {
-    const who = namesByUser.get(str(h.byUserId)) || "";
-    let label = null;
-    let tone = "done";
-    if (h.action === "submitted") label = "ส่งใบลา";
-    else if (h.action === "resubmitted") label = `ส่งใหม่ (ครั้งที่ ${h.revision || 2})`;
-    else if (h.action === "approved_step1") label = h.note === "auto" ? "อนุมัติอัตโนมัติ" : `อนุมัติ (${roleNo(h.byUserId)})`;
-    else if (h.action === "acknowledged") label = `รับทราบ (${roleNo(h.byUserId)})`;
-    else if (h.action === "approved_hr") label = h.selfApproved ? "ฝ่ายบุคคลอนุมัติ (อนุมัติตนเอง)" : "ฝ่ายบุคคลอนุมัติ";
-    else if (h.action === "returned") {
-      label = h.step === 2 ? "ฝ่ายบุคคลส่งกลับแก้ไข" : "ส่งกลับแก้ไข";
-      tone = "returned";
-    } else if (h.action === "withdrawn") {
-      label = "ผู้ขอยกเลิกใบลา";
-      tone = "returned";
-    } else if (h.action === "cancel_requested") label = "ขอยกเลิก";
-    else if (h.action === "cancel_approved") label = h.selfApproved ? "อนุมัติการยกเลิก (อนุมัติตนเอง)" : "อนุมัติการยกเลิก";
-    else if (h.action === "cancel_rejected") {
-      label = "ปฏิเสธคำขอยกเลิก";
-      tone = "returned";
-    }
-    if (label) out.push({ label, name: h.note === "auto" ? "" : who, at: iso(h.at), tone, note: h.action === "returned" || h.action === "cancel_requested" || h.action === "cancel_rejected" ? h.note || "" : "" });
-  }
-  return out;
-}
+// Round 48: the box-2 mirror, the box steps and the history timeline are
+// shared with the WFH form (lib/approvalFlow/document.js), unchanged.
+export { singleApproverMirrorsBox2 };
+const step = formStep;
+const LEAVE_WORDS = { submitted: "ส่งใบลา", withdrawn: "ผู้ขอยกเลิกใบลา" };
 
 /** The document for one leave id, or LeaveError 404. */
 export async function leaveDocument(session, id) {
@@ -117,10 +76,7 @@ export async function leaveDocument(session, id) {
   }
 
   // Names for the timeline (history stores User ids).
-  const userIds = [...new Set((leave.history || []).map((h) => str(h.byUserId)).filter(Boolean))];
-  const emps = userIds.length ? await Employee.find({ userId: { $in: userIds.map(oid) } }).select(`_id userId ${EMPLOYEE_NAME_FIELDS}`).lean() : [];
-  const namesByUser = new Map(emps.map((e) => [str(e.userId), nameOf(e)]));
-  const empIdByUser = new Map(emps.map((e) => [str(e.userId), str(e._id)]));
+  const people = await historyPeople(leave);
 
   const category = formRowOf(type?.formCategory || leave.leaveType);
   const submits = (leave.history || []).filter((h) => h.action === "submitted" || h.action === "resubmitted");
@@ -139,7 +95,7 @@ export async function leaveDocument(session, id) {
     canRequestCancel: isOwner && cancelRequestAllowed(leave),
     cancelReturnHours: cancelReturnHours(leave),
     statsFrozen: !!leave.hrStats?.length,
-    timeline: timeline(leave, namesByUser, empIdByUser),
+    timeline: historyTimeline(leave, people, LEAVE_WORDS),
     cancelRequest: leave.cancelRequest
       ? {
           requestedAt: iso(leave.cancelRequest.requestedAt),
