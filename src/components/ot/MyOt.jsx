@@ -12,7 +12,7 @@ import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BLUE, LINE, MUTED, NAVY, PAGE, 
 import { thaiDateShort } from "@/lib/leave/format";
 import { formatOtHours, yearRangeText } from "@/lib/ot/format";
 import { currentMonth } from "@/lib/ot/rules";
-import { CARD, ErrorNote, Modal, MonthPicker, OtFields, StatCard, TaskList, api, emptyEntry, entryToForm } from "./otUi";
+import { CARD, ErrorNote, Modal, MonthPicker, OtFields, StatCard, TaskList, api, emptyEntry, entryToForm, formToBody } from "./otUi";
 
 const ICON_BTN = "grid h-11 w-11 place-items-center rounded-xl border bg-white transition-colors md:h-9 md:w-9";
 
@@ -67,7 +67,7 @@ export default function MyOt() {
     setFormError("");
     setNotice("");
     try {
-      const body = JSON.stringify({ date: form.date, hours: Number(form.hours), tasks: form.tasks });
+      const body = formToBody(form);
       if (editing) await api(`/api/ot/${editing}`, { method: "PATCH", body });
       else await api("/api/ot", { method: "POST", body });
       setNotice(editing ? "บันทึกการแก้ไขแล้ว" : "บันทึก OT แล้ว");
@@ -204,7 +204,7 @@ export default function MyOt() {
                             {formatOtHours(e.hours)}
                           </td>
                           <td className="px-4 py-3.5 align-top">
-                            <TaskList tasks={e.tasks} />
+                            <TaskList entry={e} testid="ot-row-tasks" />
                           </td>
                           <td className="px-4 py-3 align-top">
                             <RowActions entry={e} onEdit={startEdit} onDelete={setConfirm} />
@@ -228,7 +228,7 @@ export default function MyOt() {
                           </div>
                           <RowActions entry={e} onEdit={startEdit} onDelete={setConfirm} />
                         </div>
-                        <TaskList tasks={e.tasks} />
+                        <TaskList entry={e} testid="ot-card-tasks" />
                       </li>
                     ))}
                   </ul>

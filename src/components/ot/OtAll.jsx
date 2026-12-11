@@ -17,7 +17,7 @@ import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BLUE, FIELD_LINE, INPUT, LINE, 
 import { thaiDateShort } from "@/lib/leave/format";
 import { formatOtHours, hoursNumber, recordedAtText } from "@/lib/ot/format";
 import { readOtFilters } from "@/lib/ot/rules";
-import { CARD, ErrorNote, Modal, OtFields, StatCard, TaskList, api, entryToForm } from "./otUi";
+import { CARD, ErrorNote, Modal, OtFields, StatCard, TaskList, api, entryToForm, formToBody } from "./otUi";
 
 const SEARCH_DELAY_MS = 350;
 const TH = "px-4 py-3 text-left text-[13px] font-semibold whitespace-nowrap";
@@ -103,7 +103,7 @@ export default function OtAll() {
     setSaving(true);
     setEditError("");
     try {
-      await api(`/api/ot/${edit.entry._id}`, { method: "PATCH", body: JSON.stringify({ date: edit.form.date, hours: Number(edit.form.hours), tasks: edit.form.tasks }) });
+      await api(`/api/ot/${edit.entry._id}`, { method: "PATCH", body: formToBody(edit.form) });
       setEdit(null);
       setReloadKey((k) => k + 1);
     } catch (err) {
@@ -260,7 +260,7 @@ export default function OtAll() {
                         {hoursNumber(r.hours)}
                       </td>
                       <td className="px-4 py-3.5 align-top">
-                        <TaskList tasks={r.tasks} />
+                        <TaskList entry={r} testid="ot-all-tasks" />
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 align-top text-[13px]" style={{ color: MUTED }}>
                         {recordedAtText(r.createdAt)}

@@ -9,8 +9,10 @@ import { useEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import ThaiDatePicker from "../ThaiDatePicker";
 import { BLUE, FIELD_LINE, INPUT, LINE, MUTED, NAVY, SLATE } from "../hr/hrUi";
-import { OT_HOUR_OPTIONS, OT_MAX_HOURS, OT_STEP_HOURS, currentMonth, monthLabel } from "@/lib/ot/rules";
-import { MONTHS_TH, hoursNumber } from "@/lib/ot/format";
+import RichTextEditor from "../editor/RichTextEditor";
+import RichTextView from "../editor/RichTextView";
+import { OT_HOUR_OPTIONS, OT_MAX_HOURS, OT_STEP_HOURS, OT_TEXT_MAX, currentMonth, monthLabel } from "@/lib/ot/rules";
+import { MONTHS_TH, hoursNumber, htmlFromTasks } from "@/lib/ot/format";
 import { todayKey } from "@/lib/leave/countLeave";
 
 export const CARD = { background: "#fff", border: `1px solid ${LINE}`, borderRadius: 16 };
@@ -23,10 +25,12 @@ export async function api(url, opts = {}) {
   return j;
 }
 
-/** An empty entry form: today, 1 hour, no tasks. */
-export const emptyEntry = () => ({ date: todayKey(), hours: "1", tasks: "" });
-/** An entry → form values. */
-export const entryToForm = (e) => ({ date: e.date, hours: String(e.hours), tasks: (e.tasks || []).join("\n") });
+/** An empty entry form: today, 1 hour, no tasks (the editor shows an empty bullet). */
+export const emptyEntry = () => ({ date: todayKey(), hours: "1", tasksHtml: "" });
+/** An entry → form values; a record before round 49 opens as its tasks in a bullet list. */
+export const entryToForm = (e) => ({ date: e.date, hours: String(e.hours), tasksHtml: e.tasksHtml || htmlFromTasks(e.tasks) });
+/** Form values → the API body (the server sanitises tasksHtml and derives tasks from it). */
+export const formToBody = (f) => JSON.stringify({ date: f.date, hours: Number(f.hours), tasksHtml: f.tasksHtml || "" });
 
 function Label({ htmlFor, children }) {
   return (
@@ -68,15 +72,14 @@ export function OtFields({ value, onChange, idPrefix = "ot" }) {
       </div>
       <div>
         <Label htmlFor={`${idPrefix}-tasks`}>งานที่ทำ</Label>
-        <textarea
+        <RichTextEditor
           id={`${idPrefix}-tasks`}
-          data-testid={`${idPrefix}-tasks`}
-          value={value.tasks}
-          onChange={(e) => set({ tasks: e.target.value })}
-          rows={5}
-          placeholder={"เช่น\nCoding Project 9exp-studio\nทดสอบ Flex Message แจ้งเตือนใน LINE"}
-          className="w-full rounded-xl border bg-white px-3 py-2.5 text-[14px] leading-6 outline-none placeholder:text-[#8592A6] focus:ring-2 focus:ring-[#005CFF]/30"
-          style={{ borderColor: FIELD_LINE, color: NAVY, resize: "vertical" }}
+          testid={`${idPrefix}-tasks`}
+          value={value.tasksHtml}
+          onChange={(tasksHtml) => set({ tasksHtml })}
+          placeholder="เช่น / Coding Project 9exp-studio / ทดสอบ Flex Message แจ้งเตือนใน LINE"
+          minHeight={120}
+          maxLength={OT_TEXT_MAX}
         />
         <Hint>ขึ้นบรรทัดใหม่ = 1 รายการ</Hint>
       </div>
@@ -84,18 +87,9 @@ export function OtFields({ value, onChange, idPrefix = "ot" }) {
   );
 }
 
-/** งานที่ทำ as bullets, one line each. */
-export function TaskList({ tasks }) {
-  return (
-    <ul className="space-y-1 text-[14px] leading-6" style={{ color: NAVY }}>
-      {(tasks || []).map((t, i) => (
-        <li key={i} className="flex gap-2">
-          <span aria-hidden="true">•</span>
-          <span className="min-w-0 break-words">{t}</span>
-        </li>
-      ))}
-    </ul>
-  );
+/** งานที่ทำ in a table: the sanitised rich text, or (records before round 49) the plain bullets. */
+export function TaskList({ entry, testid }) {
+  return <RichTextView html={entry.tasksHtml} tasks={entry.tasks} testid={testid} />;
 }
 
 export function StatCard({ label, value, sub, testid }) {

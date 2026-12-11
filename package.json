@@ -11,6 +11,14 @@
   "dependencies": {
     "@react-three/drei": "^10.7.5",
     "@react-three/fiber": "^9.3.0",
+    "@tiptap/extension-color": "2.27.2",
+    "@tiptap/extension-link": "2.27.2",
+    "@tiptap/extension-placeholder": "2.27.2",
+    "@tiptap/extension-text-style": "2.27.2",
+    "@tiptap/extension-underline": "2.27.2",
+    "@tiptap/pm": "2.27.2",
+    "@tiptap/react": "2.27.2",
+    "@tiptap/starter-kit": "2.27.2",
     "bcryptjs": "^3.0.2",
     "class-variance-authority": "^0.7.1",
     "cloudinary": "^2.7.0",
@@ -30,6 +38,7 @@
     "react-dom": "19.1.0",
     "react-easy-crop": "6.2.4",
     "reactflow": "^11.11.4",
+    "sanitize-html": "2.17.5",
     "sass": "^1.92.1",
     "styled-components": "^6.1.19",
     "swr": "^2.3.6",
@@ -46,6 +55,27 @@
     "postcss": "^8.5.6"
   },
   "overrides": {
-    "tar": "7.5.21"
+    "tar": "7.5.21",
+    "@tiptap/core": "2.27.2",
+    "@tiptap/extension-blockquote": "2.27.2",
+    "@tiptap/extension-bold": "2.27.2",
+    "@tiptap/extension-bubble-menu": "2.27.2",
+    "@tiptap/extension-bullet-list": "2.27.2",
+    "@tiptap/extension-code": "2.27.2",
+    "@tiptap/extension-code-block": "2.27.2",
+    "@tiptap/extension-document": "2.27.2",
+    "@tiptap/extension-dropcursor": "2.27.2",
+    "@tiptap/extension-floating-menu": "2.27.2",
+    "@tiptap/extension-gapcursor": "2.27.2",
+    "@tiptap/extension-hard-break": "2.27.2",
+    "@tiptap/extension-heading": "2.27.2",
+    "@tiptap/extension-history": "2.27.2",
+    "@tiptap/extension-horizontal-rule": "2.27.2",
+    "@tiptap/extension-italic": "2.27.2",
+    "@tiptap/extension-list-item": "2.27.2",
+    "@tiptap/extension-ordered-list": "2.27.2",
+    "@tiptap/extension-paragraph": "2.27.2",
+    "@tiptap/extension-strike": "2.27.2",
+    "@tiptap/extension-text": "2.27.2"
   }
 }

@@ -9,6 +9,7 @@ import { EMPLOYEE_NAME_FIELDS, employeeDisplayName, employeeFullNameTh, employee
 import { compareDepartments } from "@/lib/departmentOrder";
 import { addDays, dateKeyOf, keyToDate } from "@/lib/leave/countLeave";
 import { OT_MULTIPLE_PER_DAY, canChangeOt, monthRange, readMonth, readOtFilters, tasksOf, validateOtInput } from "./rules";
+import { OT_HTML_MAX, sanitizeOtHtml, tasksFromHtml } from "./richText";
 
 /**
  * OT records (round 45): OT ของฉัน (`self_ot`, own entries only) and OT
@@ -40,7 +41,20 @@ const rangeQuery = (from, to) => ({ $gte: keyToDate(from), $lt: keyToDate(addDay
 const byNewest = (a, b) => b.date - a.date || new Date(b.createdAt) - new Date(a.createdAt);
 
 /** A record as the pages see it. */
-const entryOut = (r) => ({ _id: str(r._id), date: dateKeyOf(r.date), hours: r.hours, tasks: tasksOf(r), createdAt: r.createdAt, updatedAt: r.updatedAt });
+/**
+ * A record as the pages see it. `tasksHtml` is sanitised AGAIN on the way
+ * out (defence in depth, same allow-list); null for records before round 49,
+ * which render from `tasks` (or `reason`) as before.
+ */
+const entryOut = (r) => ({
+  _id: str(r._id),
+  date: dateKeyOf(r.date),
+  hours: r.hours,
+  tasks: tasksOf(r),
+  tasksHtml: r.tasksHtml ? sanitizeOtHtml(r.tasksHtml) || null : null,
+  createdAt: r.createdAt,
+  updatedAt: r.updatedAt,
+});
 
 async function ownEmployee(session) {
   const emp = await getOwnEmployee(session, "_id");
@@ -87,10 +101,30 @@ async function assertDayFree(employeeId, date, exceptId = null) {
   if (await OTRequest.exists(q)) throw new OtError("วันนี้มี OT บันทึกไว้แล้ว", 409);
 }
 
+/**
+ * The submitted entry, checked. "งานที่ทำ" (round 49): `tasksHtml` from the
+ * rich-text editor — capped at OT_HTML_MAX raw characters, SANITISED here,
+ * and `tasks` DERIVED from the sanitised HTML (never trusted from the
+ * client); an old client's plain `tasks` text is still accepted. The task
+ * rules (≥ 1, ≤ OT_MAX_TASKS, each ≤ OT_MAX_TASK_LENGTH) apply to the
+ * derived tasks. → { ok: true, value: { date, hours, tasks, tasksHtml|null } }
+ */
+function readEntry(body = {}) {
+  let tasks = body.tasks;
+  let tasksHtml = null;
+  if (typeof body.tasksHtml === "string") {
+    if (body.tasksHtml.length > OT_HTML_MAX) return { ok: false, error: `งานที่ทำยาวเกินไป (รวมรูปแบบได้ไม่เกิน ${OT_HTML_MAX.toLocaleString("en-US")} ตัวอักษร)` };
+    tasksHtml = sanitizeOtHtml(body.tasksHtml);
+    tasks = tasksFromHtml(tasksHtml);
+  }
+  const v = validateOtInput({ ...body, tasks });
+  return v.ok ? { ok: true, value: { ...v.value, tasksHtml: tasksHtml || null } } : v;
+}
+
 /** POST /api/ot: the caller logs their own OT. */
 export async function createOt(session, body) {
   const emp = await ownEmployee(session);
-  const v = validateOtInput(body);
+  const v = readEntry(body);
   if (!v.ok) throw new OtError(v.error, 400);
   await assertDayFree(emp._id, v.value.date);
   const uid = userIdOf(session);
@@ -101,6 +135,7 @@ export async function createOt(session, body) {
     date: keyToDate(v.value.date),
     hours: v.value.hours,
     tasks: v.value.tasks,
+    ...(v.value.tasksHtml ? { tasksHtml: v.value.tasksHtml } : {}),
     createdBy: uid,
     updatedBy: uid,
   });
@@ -129,14 +164,13 @@ async function changeable(session, id) {
 /** PATCH /api/ot/[id]: date, hours and tasks; sets updatedBy. Old status fields are left alone. */
 export async function updateOt(session, id, body) {
   const doc = await changeable(session, id);
-  const v = validateOtInput(body);
+  const v = readEntry(body);
   if (!v.ok) throw new OtError(v.error, 400);
   await assertDayFree(doc.employeeId, v.value.date, doc._id);
-  const updated = await OTRequest.findByIdAndUpdate(
-    doc._id,
-    { $set: { date: keyToDate(v.value.date), hours: v.value.hours, tasks: v.value.tasks, updatedBy: userIdOf(session) } },
-    { new: true, runValidators: true }
-  ).lean();
+  const set = { date: keyToDate(v.value.date), hours: v.value.hours, tasks: v.value.tasks, updatedBy: userIdOf(session) };
+  // Plain tasks (an old client) replace the rich text too, so the two never disagree.
+  const update = v.value.tasksHtml ? { $set: { ...set, tasksHtml: v.value.tasksHtml } } : { $set: set, $unset: { tasksHtml: 1 } };
+  const updated = await OTRequest.findByIdAndUpdate(doc._id, update, { new: true, runValidators: true }).lean();
   return entryOut(updated);
 }
 

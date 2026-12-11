@@ -8,7 +8,8 @@ import mongoose from 'mongoose'
  *   date     Bangkok calendar date, stored as UTC midnight (the leave
  *            convention: lib/leave/countLeave.js keyToDate)
  *   hours    0.5–12, in 0.5 steps
- *   tasks    "งานที่ทำ", one string per line (at least one — checked in lib/ot)
+ *   tasks    "งานที่ทำ", one string per line (at least one — checked in lib/ot);
+ *            since round 49 derived from tasksHtml (plain text for the export)
  *   createdBy / updatedBy  User ids (updatedBy: who last edited — HR may edit
  *            someone else's entry)
  *
@@ -36,6 +37,10 @@ const OTRequestSchema = new mongoose.Schema({
     max: 12
   },
   tasks: { type: [String], default: undefined },
+  // Round 49: "งานที่ทำ" as rich text (the editor's subset), SANITISED on the
+  // server on every write (lib/ot/richText.js); `tasks` is derived from it.
+  // Records before round 49 have no tasksHtml and render from `tasks` / `reason`.
+  tasksHtml: { type: String, default: undefined },
   // Before round 45: the free-text reason. Read-only now.
   reason: { type: String },
 

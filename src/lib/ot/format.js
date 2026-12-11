@@ -22,6 +22,17 @@ export function recordedAtText(value) {
 /** "ม.ค.–ธ.ค. 2569" for a Gregorian year. */
 export const yearRangeText = (year) => `ม.ค.–ธ.ค. ${Number(year) + 543}`;
 
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+/**
+ * Plain tasks (records before round 49, or an old client) as the rich-text
+ * editor's bullet list — so editing an old entry starts from its items.
+ */
+export function htmlFromTasks(tasks) {
+  const items = (tasks || []).filter(Boolean);
+  return items.length ? `<ul>${items.map((t) => `<li><p>${esc(t)}</p></li>`).join("")}</ul>` : "";
+}
+
 /** "09/12/2569" — the export's วันที่ทำ. */
 export function slashDateTh(value) {
   const k = dateKeyOf(value);

@@ -20,6 +20,12 @@ export const OT_STEP_HOURS = 0.5;
 export const OT_HOUR_OPTIONS = Array.from({ length: (OT_MAX_HOURS - OT_MIN_HOURS) / OT_STEP_HOURS + 1 }, (_, i) => OT_MIN_HOURS + i * OT_STEP_HOURS);
 export const OT_MAX_TASKS = 30;
 export const OT_MAX_TASK_LENGTH = 300;
+/**
+ * Round 49: the editor's plain-text counter limit — the most the existing
+ * task rules allow (OT_MAX_TASKS × OT_MAX_TASK_LENGTH). Not a new rule: the
+ * server checks the derived tasks against those two.
+ */
+export const OT_TEXT_MAX = OT_MAX_TASKS * OT_MAX_TASK_LENGTH;
 
 /** B1 */
 export const OT_ALLOW_FUTURE = false;
