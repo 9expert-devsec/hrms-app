@@ -27,6 +27,9 @@ export const OT_MAX_TASK_LENGTH = 300;
  */
 export const OT_TEXT_MAX = OT_MAX_TASKS * OT_MAX_TASK_LENGTH;
 
+/** Shown by the form before sending and by the server (validateOtInput). */
+export const OT_TASKS_REQUIRED = "กรุณากรอกงานที่ทำอย่างน้อย 1 รายการ";
+
 /** B1 */
 export const OT_ALLOW_FUTURE = false;
 /** B2 */
@@ -68,7 +71,7 @@ export function validateOtInput(body = {}, { today = todayKey() } = {}) {
   const hours = Number(body.hours);
   if (!isHourStep(hours)) return { ok: false, error: `จำนวนชั่วโมงต้องอยู่ระหว่าง ${OT_MIN_HOURS}–${OT_MAX_HOURS} ชม. ทีละ ${OT_STEP_HOURS} ชม.` };
   const tasks = parseTasks(body.tasks);
-  if (!tasks.length) return { ok: false, error: "กรุณากรอกงานที่ทำอย่างน้อย 1 รายการ" };
+  if (!tasks.length) return { ok: false, error: OT_TASKS_REQUIRED };
   if (tasks.length > OT_MAX_TASKS) return { ok: false, error: `งานที่ทำได้ไม่เกิน ${OT_MAX_TASKS} รายการ` };
   if (tasks.some((t) => t.length > OT_MAX_TASK_LENGTH)) return { ok: false, error: `งานที่ทำแต่ละบรรทัดยาวได้ไม่เกิน ${OT_MAX_TASK_LENGTH} ตัวอักษร` };
   return { ok: true, value: { date, hours, tasks } };

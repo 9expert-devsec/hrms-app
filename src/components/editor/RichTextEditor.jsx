@@ -9,21 +9,23 @@
  * tables, video, headings, fonts or HTML source mode.
  *
  *   value       HTML ("" = empty)            onChange(html)  "" when empty
- *   placeholder grey hint while empty        minHeight (px)  maxLength (plain-text chars)
+ *   minHeight   (px)                         maxLength       (plain-text chars)
  *
- * It starts as an empty bullet list, so Enter still means "one more item".
+ * It starts as one empty paragraph with no hint text, and goes back to that
+ * when the user deletes everything (round 50); a list is only ever the user's
+ * choice. Enter means "one more item" either way: a paragraph is one task.
  * Pasted Word / Google Docs / web content keeps only what this schema has
  * (marks, colour, lists, links) — everything else is dropped by the editor,
  * and the server sanitises again (lib/ot/richText.js).
  */
 import { useEffect, useRef, useState } from "react";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, Extension, useEditor } from "@tiptap/react";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
 import TextStyle from "@tiptap/extension-text-style";
 import { Color } from "@tiptap/extension-color";
 import TiptapLink from "@tiptap/extension-link";
-import Placeholder from "@tiptap/extension-placeholder";
 import {
   Baseline,
   Bold,
@@ -46,8 +48,8 @@ const BLUE = "#005CFF";
 const MUTED = "#8592A6";
 const RED = "#B91C1C";
 
-/** An empty bullet list: the editor's empty state. */
-export const EMPTY_LIST_HTML = "<ul><li><p></p></li></ul>";
+/** One empty paragraph: the editor's empty state. */
+export const EMPTY_HTML = "<p></p>";
 /** genesis-lab's ColorPicker palette. */
 export const TEXT_COLORS = ["#0D1B2A", "#005CFF", "#22C55E", "#F59E0B", "#EF4444", "#8B5CF6", "#94A3B8"];
 const HTTP_URL = /^https?:\/\/[^\s]+$/i;
@@ -76,8 +78,31 @@ export const TOOLBAR = [
   { key: "redo", title: "ทำซ้ำ", icon: Redo2, run: (e) => e.chain().focus().redo().run(), disabled: (e) => !e.can().redo() },
 ];
 
-/** The schema (E1): StarterKit without headings / quotes / code / rules, + underline, colour, links, placeholder. */
-function extensions(placeholder) {
+/**
+ * Deleting the last of the text leaves one plain paragraph, not an empty list
+ * item. Only a text → no text change counts, so a list button pressed in an
+ * empty editor keeps its empty item. Undo / redo and IME composition are left alone.
+ */
+const ResetWhenEmptied = Extension.create({
+  name: "resetWhenEmptied",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        appendTransaction: (trs, oldState, newState) => {
+          if (!trs.some((tr) => tr.docChanged) || trs.some((tr) => tr.getMeta("history$") || tr.getMeta("composition"))) return null;
+          if (!oldState.doc.textContent || newState.doc.textContent) return null;
+          const { doc, schema } = newState;
+          if (doc.childCount === 1 && doc.firstChild.type === schema.nodes.paragraph) return null;
+          const tr = newState.tr.replaceWith(0, doc.content.size, schema.nodes.paragraph.create());
+          return tr.setSelection(TextSelection.create(tr.doc, 1));
+        },
+      }),
+    ];
+  },
+});
+
+/** The schema (E1): StarterKit without headings / quotes / code / rules, + underline, colour, links. */
+function extensions() {
   return [
     StarterKit.configure({ heading: false, blockquote: false, codeBlock: false, code: false, horizontalRule: false }),
     Underline,
@@ -91,8 +116,7 @@ function extensions(placeholder) {
       HTMLAttributes: { target: "_blank", rel: "noopener noreferrer" },
       validate: (href) => HTTP_URL.test(href),
     }),
-    // Shown only while the whole editor is empty (the first, empty bullet).
-    Placeholder.configure({ placeholder: ({ editor }) => (editor.getText().trim() ? "" : placeholder), showOnlyCurrent: false, includeChildren: true }),
+    ResetWhenEmptied,
   ];
 }
 
@@ -175,14 +199,14 @@ function ColorControl({ editor }) {
   );
 }
 
-export default function RichTextEditor({ id, value, onChange, placeholder = "", minHeight = 140, maxLength = null, testid = "rte" }) {
+export default function RichTextEditor({ id, value, onChange, minHeight = 140, maxLength = null, testid = "rte" }) {
   const lastEmitted = useRef(value || "");
   const [linkError, setLinkError] = useState("");
   const [, setTick] = useState(0); // re-render the toolbar's active states on selection changes
   const editor = useEditor({
     immediatelyRender: false, // Next.js: no SSR of the editor
-    extensions: extensions(placeholder),
-    content: value || EMPTY_LIST_HTML,
+    extensions: extensions(),
+    content: value || EMPTY_HTML,
     editorProps: {
       attributes: {
         class: "hr-rte-content",
@@ -206,7 +230,7 @@ export default function RichTextEditor({ id, value, onChange, placeholder = "", 
   useEffect(() => {
     if (!editor || (value || "") === lastEmitted.current) return;
     lastEmitted.current = value || "";
-    editor.commands.setContent(value || EMPTY_LIST_HTML, false);
+    editor.commands.setContent(value || EMPTY_HTML, false);
   }, [editor, value]);
 
   const setLink = () => {
@@ -288,5 +312,4 @@ const RTE_CSS = `
 .hr-rte-content ol { list-style: decimal; }
 .hr-rte-content ol ol { list-style: lower-alpha; }
 .hr-rte-content a { color: ${BLUE}; text-decoration: underline; }
-.hr-rte-content .is-empty::before { content: attr(data-placeholder); color: ${MUTED}; float: left; height: 0; pointer-events: none; white-space: pre-wrap; }
 `;

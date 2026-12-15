@@ -74,6 +74,14 @@ check("an https link survives, forced to target=_blank rel=noopener noreferrer",
 check("tasks: entities decoded, marks and <br> flattened, empty items dropped", () => {
   assert.deepEqual(tasksFromHtml(s("<ul><li><p><strong>A</strong> &amp; B<br>C</p></li><li><p></p></li></ul><p>D</p>")), ["A & B C", "D"]);
 });
+check("tasks: plain paragraphs are one entry each, blank ones dropped", () => {
+  assert.deepEqual(tasksFromHtml(s("<p>งาน 1</p><p></p><p><strong>งาน</strong> 2</p><p>   </p><p>งาน 3</p>")), ["งาน 1", "งาน 2", "งาน 3"]);
+  assert.deepEqual(tasksFromHtml(s("<p></p><p> </p><p>&nbsp;</p><ul><li><p></p></li></ul>")), []);
+});
+check("tasks: mixed paragraphs, bullets and nested bullets come out in document order", () => {
+  const html = "<p>ก่อน</p><ul><li><p>A</p><ul><li><p>A1</p></li></ul><p>A ต่อ</p></li><li><p>B</p><p>B ต่อ</p></li></ul><p>หลัง</p>";
+  assert.deepEqual(tasksFromHtml(s(html)), ["ก่อน", "A", "– A1", "A ต่อ", "B", "B ต่อ", "หลัง"]);
+});
 check(`the raw HTML cap is ${OT_HTML_MAX} characters`, () => {
   assert.equal(OT_HTML_MAX, 20000);
 });

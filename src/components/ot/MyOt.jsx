@@ -12,7 +12,7 @@ import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BLUE, LINE, MUTED, NAVY, PAGE, 
 import { thaiDateShort } from "@/lib/leave/format";
 import { formatOtHours, yearRangeText } from "@/lib/ot/format";
 import { currentMonth } from "@/lib/ot/rules";
-import { CARD, ErrorNote, Modal, MonthPicker, OtFields, StatCard, TaskList, api, emptyEntry, entryToForm, formToBody } from "./otUi";
+import { CARD, ErrorNote, Modal, MonthPicker, OtFields, StatCard, TaskList, api, emptyEntry, entryToForm, formProblem, formToBody } from "./otUi";
 
 const ICON_BTN = "grid h-11 w-11 place-items-center rounded-xl border bg-white transition-colors md:h-9 md:w-9";
 
@@ -34,6 +34,7 @@ export default function MyOt() {
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState(emptyEntry);
+  const [formKey, setFormKey] = useState(0); // a new key = a fresh editor (no leftover empty list or undo history)
   const [editing, setEditing] = useState(null); // entry id being edited
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
@@ -57,15 +58,18 @@ export default function MyOt() {
 
   const reset = () => {
     setForm(emptyEntry());
+    setFormKey((k) => k + 1);
     setEditing(null);
     setFormError("");
   };
 
   const save = async (e) => {
     e.preventDefault();
-    setSaving(true);
-    setFormError("");
     setNotice("");
+    const problem = formProblem(form);
+    setFormError(problem);
+    if (problem) return;
+    setSaving(true);
     try {
       const body = formToBody(form);
       if (editing) await api(`/api/ot/${editing}`, { method: "PATCH", body });
@@ -125,7 +129,7 @@ export default function MyOt() {
             <h2 className="mb-4 text-[18px] font-bold" style={{ color: NAVY }}>
               {editing ? "แก้ไข OT" : "บันทึก OT"}
             </h2>
-            <OtFields value={form} onChange={setForm} idPrefix="ot" />
+            <OtFields key={formKey} value={form} onChange={setForm} idPrefix="ot" />
             <div className="mt-4 space-y-3">
               <ErrorNote>{formError}</ErrorNote>
               {notice && (

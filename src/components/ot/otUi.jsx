@@ -11,7 +11,7 @@ import ThaiDatePicker from "../ThaiDatePicker";
 import { BLUE, FIELD_LINE, INPUT, LINE, MUTED, NAVY, SLATE } from "../hr/hrUi";
 import RichTextEditor from "../editor/RichTextEditor";
 import RichTextView from "../editor/RichTextView";
-import { OT_HOUR_OPTIONS, OT_MAX_HOURS, OT_STEP_HOURS, OT_TEXT_MAX, currentMonth, monthLabel } from "@/lib/ot/rules";
+import { OT_HOUR_OPTIONS, OT_MAX_HOURS, OT_STEP_HOURS, OT_TASKS_REQUIRED, OT_TEXT_MAX, currentMonth, monthLabel } from "@/lib/ot/rules";
 import { MONTHS_TH, hoursNumber, htmlFromTasks } from "@/lib/ot/format";
 import { todayKey } from "@/lib/leave/countLeave";
 
@@ -25,12 +25,14 @@ export async function api(url, opts = {}) {
   return j;
 }
 
-/** An empty entry form: today, 1 hour, no tasks (the editor shows an empty bullet). */
+/** An empty entry form: today, 1 hour, no tasks (the editor is one empty paragraph). */
 export const emptyEntry = () => ({ date: todayKey(), hours: "1", tasksHtml: "" });
 /** An entry → form values; a record before round 49 opens as its tasks in a bullet list. */
 export const entryToForm = (e) => ({ date: e.date, hours: String(e.hours), tasksHtml: e.tasksHtml || htmlFromTasks(e.tasks) });
 /** Form values → the API body (the server sanitises tasksHtml and derives tasks from it). */
 export const formToBody = (f) => JSON.stringify({ date: f.date, hours: Number(f.hours), tasksHtml: f.tasksHtml || "" });
+/** Checked before sending: an empty งานที่ทำ (the editor gives "" for blank text) → the server's own message, else "". */
+export const formProblem = (f) => (f.tasksHtml ? "" : OT_TASKS_REQUIRED);
 
 function Label({ htmlFor, children }) {
   return (
@@ -77,7 +79,6 @@ export function OtFields({ value, onChange, idPrefix = "ot" }) {
           testid={`${idPrefix}-tasks`}
           value={value.tasksHtml}
           onChange={(tasksHtml) => set({ tasksHtml })}
-          placeholder="เช่น / Coding Project 9exp-studio / ทดสอบ Flex Message แจ้งเตือนใน LINE"
           minHeight={120}
           maxLength={OT_TEXT_MAX}
         />

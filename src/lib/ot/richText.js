@@ -106,26 +106,40 @@ function parse(html) {
 }
 
 const clean = (s) => s.replace(/\s+/g, " ").trim();
-/** The text of a node, without its nested lists (they become their own entries). */
-function ownText(node) {
-  return node.children
-    .map((c) => (typeof c === "string" ? c : c.tag === "br" ? " " : c.tag === "ul" || c.tag === "ol" ? "" : ownText(c)))
-    .join("");
+/** The text of an inline node or a paragraph. */
+function textOf(node) {
+  if (typeof node === "string") return node;
+  return node.tag === "br" ? " " : node.children.map(textOf).join("");
 }
 
 /**
- * `tasks` from the sanitised HTML: one entry per top-level paragraph or list
- * item, in order; a nested list item becomes its own entry, prefixed "– " per
- * nesting level ("– sub item"). Empty entries are dropped.
+ * `tasks` from the sanitised HTML: one entry per paragraph, in document
+ * order, whether it stands alone or inside a list item (an item holding
+ * several paragraphs gives several entries — round 50); nested list items are
+ * prefixed "– " per nesting level ("– sub item"). Empty entries are dropped.
  */
 export function tasksFromHtml(html) {
   const out = [];
   const walkList = (list, depth) => {
     for (const li of list.children) {
       if (typeof li === "string" || li.tag !== "li") continue;
-      const text = clean(ownText(li));
-      if (text) out.push(`${"– ".repeat(depth)}${text}`);
-      for (const c of li.children) if (typeof c !== "string" && (c.tag === "ul" || c.tag === "ol")) walkList(c, depth + 1);
+      const add = (s) => {
+        const text = clean(s);
+        if (text) out.push(`${"– ".repeat(depth)}${text}`);
+      };
+      let run = ""; // bare inline content, up to the next paragraph or list
+      for (const c of li.children) {
+        const isList = c.tag === "ul" || c.tag === "ol";
+        if (!isList && c.tag !== "p") {
+          run += textOf(c);
+          continue;
+        }
+        add(run);
+        run = "";
+        if (isList) walkList(c, depth + 1);
+        else add(textOf(c));
+      }
+      add(run);
     }
   };
   const walk = (node) => {
@@ -134,7 +148,7 @@ export function tasksFromHtml(html) {
         if (clean(c)) out.push(clean(c));
       } else if (c.tag === "ul" || c.tag === "ol") walkList(c, 0);
       else if (c.tag === "p") {
-        const text = clean(ownText(c));
+        const text = clean(textOf(c));
         if (text) out.push(text);
       } else walk(c);
     }
