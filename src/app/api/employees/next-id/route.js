@@ -1,21 +1,24 @@
+import mongoose from "mongoose";
 import dbConnect from "@/lib/mongoose";
-import Counter from "@/models/Counter";
+import Department from "@/models/Department";
 import { requirePageApi } from "@/lib/rbac/guard";
+import { suggestEmployeeCode } from "@/lib/employeeCode";
 
 export const runtime = "nodejs";
 
+const NO_STORE = { "Cache-Control": "no-store" };
+
+/** GET ?departmentId= → { ok, code }: the suggested next รหัสพนักงาน. Nothing is reserved. */
 export async function GET(req) {
   const gate = await requirePageApi("employees");
   if (gate.res) return gate.res;
 
-  const { searchParams } = new URL(req.url);
-  const prefix = searchParams.get("prefix"); // เช่น "IT"
-  if (!prefix) return Response.json({ error: "prefix required" }, { status: 400 });
-
+  const departmentId = new URL(req.url).searchParams.get("departmentId");
+  if (!mongoose.isValidObjectId(departmentId)) {
+    return Response.json({ ok: false, message: "departmentId invalid" }, { status: 400, headers: NO_STORE });
+  }
   await dbConnect();
-  // แค่อ่านไม่เพิ่มจริง
-  const counter = await Counter.findOne({ key: prefix });
-  const next = (counter?.seq || 0) + 1;
-  const empAutoId = `${prefix}-${String(next).padStart(4,"0")}`;
-  return Response.json({ next, empAutoId });
+  const dep = await Department.findById(departmentId).select("code empIdPrefix").lean();
+  if (!dep) return Response.json({ ok: false, message: "department not found" }, { status: 404, headers: NO_STORE });
+  return Response.json({ ok: true, code: await suggestEmployeeCode(dep) }, { headers: NO_STORE });
 }

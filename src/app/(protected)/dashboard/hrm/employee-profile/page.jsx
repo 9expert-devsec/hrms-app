@@ -11,6 +11,7 @@ import { profileAccess } from "@/lib/rbac/scopes";
 import { departmentHeadIdOfCode, departmentIdOf, employeeOfUser } from "@/lib/rbac/scopeQueries";
 import { getSignature } from "@/lib/offsite";
 import { employeeDisplayName, employeeFullNameTh, employeeNameEn } from "@/lib/employeeName";
+import { employeeCodeOf } from "@/lib/employeeCode";
 import dbConnect from "@/lib/mongoose";
 import Employee from "@/models/Employee";
 import Department from "@/models/Department";
@@ -25,7 +26,7 @@ export const dynamic = "force-dynamic";
 // The view shows these fields only; everything else (email, birthday,
 // address, employment, bank, emergency contact) lives on the edit page.
 const PROFILE_FIELDS =
-  "_id userId photoUrl photoCrop titleTh firstNameTh lastNameTh firstName lastName nickName phone department departmentId position";
+  "_id empId empAutoId userId photoUrl photoCrop titleTh firstNameTh lastNameTh firstName lastName nickName phone department departmentId position";
 
 const NAVY = "#0D1B2A";
 const BLUE = "#005CFF";
@@ -107,6 +108,8 @@ export default async function EmployeeProfilePage({ searchParams }) {
         <Field label="ชื่อ-นามสกุล (ไทย)" value={thaiName} />
         <Field label="ชื่อ-นามสกุล (อังกฤษ)" value={nameEn} />
         <Field label="ชื่อเล่น" value={nickName} />
+        {/* Own profile and HR only — a colleague's view stays as it was. */}
+        {(isSelf || canAccess(session.user, "employees")) && <Field label="รหัสพนักงาน" value={employeeCodeOf(e)} />}
       </Fields>
     </Card>
   );

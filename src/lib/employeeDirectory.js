@@ -3,6 +3,7 @@ import Employee from "@/models/Employee";
 import Department from "@/models/Department";
 import User from "@/models/User";
 import { employeeDisplayName, employeeFullNameTh, employeeNameEn } from "@/lib/employeeName";
+import { employeeCodeOf } from "@/lib/employeeCode";
 import { NO_DEPARTMENT, NO_DEPARTMENT_LABEL, rowSearchText } from "@/lib/employeeDirectoryFilter";
 import { normalizePhotoCrop } from "@/lib/photoCrop";
 import { compareDepartments } from "@/lib/departmentOrder";
@@ -17,7 +18,7 @@ import { compareDepartments } from "@/lib/departmentOrder";
  * Account: Employee.userId points at a user that still exists.
  */
 
-const FIELDS = "empAutoId firstName lastName titleTh firstNameTh lastNameTh nickName department departmentId position phone email photoUrl photoCrop userId";
+const FIELDS = "empId empAutoId firstName lastName titleTh firstNameTh lastNameTh nickName department departmentId position phone email photoUrl photoCrop userId";
 const DEFAULT_COLOR = "#475569";
 const clean = (v) => (typeof v === "string" ? v.trim() : "");
 const byTh = (a, b) => a.localeCompare(b, "th");
@@ -42,7 +43,7 @@ export async function loadEmployeeDirectory() {
     const nameEn = employeeNameEn(e);
     const row = {
       id: String(e._id),
-      code: e.empAutoId != null ? String(e.empAutoId) : "",
+      code: employeeCodeOf(e),
       nameTh: thaiFull || display || nameEn || "-",
       nameThPlain: [clean(e.firstNameTh), clean(e.lastNameTh)].filter(Boolean).join(" "),
       titleTh: clean(e.titleTh),

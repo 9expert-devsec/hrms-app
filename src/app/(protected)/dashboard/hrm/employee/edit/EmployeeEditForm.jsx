@@ -76,6 +76,7 @@ export default function EmployeeEditForm({
   const [firstNameTh, setFirstNameTh] = useState(employee.firstNameTh || "");
   const [lastNameTh, setLastNameTh] = useState(employee.lastNameTh || "");
   const [nickName, setNickName] = useState(employee.nickName || "");
+  const [empId, setEmpId] = useState(employee.empId || ""); // รหัสพนักงาน
 
   const [selectedDepId, setSelectedDepId] = useState(
     String(employee.departmentId || "")
@@ -174,7 +175,7 @@ export default function EmployeeEditForm({
   const [serverError, setServerError] = useState(null); // { message, field, value }
   const formValues = {
     titleTh, firstNameTh, lastNameTh, firstName, lastName,
-    departmentId: selectedDepId,
+    departmentId: selectedDepId, empId,
     // The server keeps the stored position when none is picked.
     positionId: positionId || employee.position || "",
     dateOfJoin, phone, email, birthday, address,
@@ -246,6 +247,7 @@ export default function EmployeeEditForm({
         firstName,
         lastName,
         nickName,
+        empId: empId.trim(),
         department: selectedDep?.code || employee.department,
         departmentId: selectedDep?._id || employee.departmentId,
         position: posName,
@@ -497,6 +499,10 @@ export default function EmployeeEditForm({
                 ))}
               </select>
               <FieldError k="departmentId" errors={errors} />
+            </div>
+
+            <div className="md:col-span-2">
+              <Input label="รหัสพนักงาน" value={empId} onChange={setEmpId} {...fieldProps("empId")} />
             </div>
 
             {/* Position */}

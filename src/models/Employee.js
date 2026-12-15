@@ -52,6 +52,10 @@ const EmployeeSchema = new Schema(
       default: undefined,
     },
     empAutoId: { type: Number, unique: true }, // อย่าให้เป็น null
+    // รหัสพนักงาน (lib/employeeCode.js): typed by HR or suggested, stored as
+    // typed, unique case-insensitively. Employees from before round 51 have
+    // none, so there is no unique index yet.
+    empId: { type: String, trim: true },
     departmentId: {
       type: Schema.Types.ObjectId,
       ref: "Department",

@@ -6,6 +6,7 @@ import Department from "@/models/Department";
 import { canAccess } from "@/lib/rbac/access";
 import { getOwnEmployee } from "@/lib/rbac/scopeQueries";
 import { EMPLOYEE_NAME_FIELDS, employeeDisplayName, employeeFullNameTh, employeeNameSearchText } from "@/lib/employeeName";
+import { employeeCodeOf } from "@/lib/employeeCode";
 import { compareDepartments } from "@/lib/departmentOrder";
 import { addDays, dateKeyOf, keyToDate } from "@/lib/leave/countLeave";
 import { OT_MULTIPLE_PER_DAY, canChangeOt, monthRange, readMonth, readOtFilters, tasksOf, validateOtInput } from "./rules";
@@ -199,7 +200,7 @@ async function filteredEntries(filters) {
   const [docs, departments] = await Promise.all([OTRequest.find({ date: rangeQuery(f.from, f.to) }).lean(), departmentList()]);
   const empIds = [...new Set(docs.map((d) => str(d.employeeId)))];
   const emps = empIds.length
-    ? await Employee.find({ _id: { $in: empIds.map(oid) } }).select(`_id empAutoId position department departmentId photoUrl photoCrop ${EMPLOYEE_NAME_FIELDS}`).lean()
+    ? await Employee.find({ _id: { $in: empIds.map(oid) } }).select(`_id empId empAutoId position department departmentId photoUrl photoCrop ${EMPLOYEE_NAME_FIELDS}`).lean()
     : [];
   const byId = new Map(departments.map((d) => [str(d._id), d]));
   const byCode = new Map(departments.map((d) => [d.code, d]));
@@ -210,7 +211,7 @@ async function filteredEntries(filters) {
         str(e._id),
         {
           id: str(e._id),
-          code: e.empAutoId != null ? String(e.empAutoId) : "",
+          code: employeeCodeOf(e),
           name: employeeFullNameTh(e) || employeeDisplayName(e) || "-",
           sortName: [e.firstNameTh, e.lastNameTh].filter(Boolean).join(" ") || employeeDisplayName(e) || "",
           nickName: (e.nickName || "").trim(),

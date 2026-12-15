@@ -18,6 +18,9 @@ import { TITLES_TH } from "@/lib/employeeName";
 
 export const PHONE_RE = /^\d{10}$/;
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** รหัสพนักงาน: 1–20 of A–Z a–z 0–9 - _ / (uniqueness: lib/employeeCode.js). */
+export const EMP_CODE_RE = /^[A-Za-z0-9\-_/]{1,20}$/;
+export const EMP_CODE_ERROR = "ใช้ได้เฉพาะ A–Z, 0–9, - _ / ไม่เกิน 20 ตัว";
 
 /** Field key → label, in form order (the summary lists them in this order). */
 export const FIELD_LABELS = {
@@ -27,6 +30,7 @@ export const FIELD_LABELS = {
   firstName: "ชื่อ (อังกฤษ)",
   lastName: "นามสกุล (อังกฤษ)",
   departmentId: "แผนก",
+  empId: "รหัสพนักงาน",
   positionId: "ตำแหน่ง",
   dateOfJoin: "วันที่เริ่มงาน",
   phone: "เบอร์โทร",
@@ -76,6 +80,8 @@ export function requiredFields({ mode = "create", createLogin = false, stored = 
   const thai = mode === "create" ? THAI : THAI.filter((k) => clean(stored[k]));
   const keys = [...thai, ...BASE];
   if (mode === "create") keys.push("address");
+  // Left blank on create, the server generates the code; on edit it is required.
+  if (mode === "edit") keys.push("empId");
   if (mode === "create" && createLogin) keys.push("accountEmail");
   return keys;
 }
@@ -95,6 +101,7 @@ export function validateEmployeeForm(values = {}, { mode = "create", createLogin
       continue;
     }
     if (key === "titleTh" && !TITLES_TH.includes(value)) errors[key] = "คำนำหน้าชื่อต้องเป็น นาย / นาง / นางสาว";
+    if (key === "empId" && changed(key) && !EMP_CODE_RE.test(value)) errors[key] = EMP_CODE_ERROR;
     if (key === "phone" && changed(key) && !PHONE_RE.test(value)) errors[key] = "เบอร์โทรต้องเป็นตัวเลข 10 หลัก";
     if ((key === "email" || key === "accountEmail") && changed(key) && !EMAIL_RE.test(value)) {
       errors[key] = "รูปแบบอีเมลไม่ถูกต้อง";

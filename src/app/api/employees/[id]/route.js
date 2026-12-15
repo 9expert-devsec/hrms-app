@@ -14,10 +14,11 @@ import {
   isValidLevel,
   validateEmployeeForm,
 } from "@/lib/employeeFormRules";
+import { CODE_TAKEN, isCodeTaken, isDuplicateCodeError } from "@/lib/employeeCode";
 
-const bad = (message, field = null) =>
+const bad = (message, field = null, status = 400) =>
   new Response(JSON.stringify({ ok: false, message, ...(field ? { field } : {}) }), {
-    status: 400,
+    status,
     headers: { "Content-Type": "application/json" },
   });
 
@@ -42,6 +43,7 @@ function formValuesOf(e) {
     firstName: s(e.firstName),
     lastName: s(e.lastName),
     departmentId: s(e.department) && s(e.departmentId) ? s(e.departmentId) : "",
+    empId: s(e.empId),
     positionId: s(e.position),
     dateOfJoin: dateInput(e.dateOfJoin),
     phone: s(e.phone),
@@ -57,6 +59,7 @@ const PATH_FIELD = { department: "departmentId", position: "positionId", level: 
 // Fields HR may edit. An employee's own changes (photo, nickname, phone only)
 // go through PATCH /api/employees/me.
 const EDITABLE_FIELDS = [
+  "empId",
   "firstName",
   "lastName",
   "titleTh",
@@ -98,6 +101,7 @@ export async function PUT(req, { params }) {
   for (const k of allowed) {
     if (payload[k] !== undefined) update[k] = payload[k];
   }
+  if ("empId" in update) update.empId = String(update.empId ?? "").trim();
 
   // Photo frame (lib/photoCrop.js): set with a valid crop, cleared with null;
   // a replaced photo without a frame goes back to the automatic framing.
@@ -121,6 +125,9 @@ export async function PUT(req, { params }) {
     validateEmployeeForm(formValuesOf({ ...emp, ...update }), { mode: "edit", stored: formValuesOf(emp) })
   );
   if (formError) return bad(formError.message, formError.field);
+  if ("empId" in update && update.empId !== emp.empId && (await isCodeTaken(update.empId, emp._id))) {
+    return bad(CODE_TAKEN, "empId", 409);
+  }
   if ("level" in update && Number(update.level) !== Number(emp.level) && !isValidLevel(update.level)) {
     return bad(LEVEL_ERROR, "positionId");
   }
@@ -143,6 +150,7 @@ export async function PUT(req, { params }) {
   try {
     await Employee.findByIdAndUpdate(id, clearCrop ? { ...update, $unset: { photoCrop: "" } } : update, { runValidators: true });
   } catch (e) {
+    if (isDuplicateCodeError(e)) return bad(CODE_TAKEN, "empId", 409);
     if (e instanceof mongoose.Error.ValidationError || e instanceof mongoose.Error.CastError) {
       const path = e.errors ? Object.keys(e.errors)[0] : e.path;
       const field = PATH_FIELD[path] || (FIELD_LABELS[path] ? path : null);

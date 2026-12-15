@@ -2,6 +2,7 @@ import "server-only";
 import WfhRequest from "@/models/WfhRequest";
 import Employee from "@/models/Employee";
 import Department from "@/models/Department";
+import { employeeCodeOf } from "@/lib/employeeCode";
 import { compareDepartments } from "@/lib/departmentOrder";
 import { EMPLOYEE_NAME_FIELDS, employeeDisplayName, employeeFullNameTh, employeeNameSearchText } from "@/lib/employeeName";
 import { HOURS_PER_DAY, dateKeyOf, keyToDate } from "@/lib/leave/countLeave";
@@ -29,7 +30,7 @@ async function departmentList() {
 /** The people behind a set of requests: name, code, department, photo, search text. */
 async function peopleOf(docs, departments) {
   const ids = [...new Set(docs.map((d) => str(d.employeeId)))];
-  const emps = ids.length ? await Employee.find({ _id: { $in: ids } }).select(`_id empAutoId nickName department departmentId photoUrl photoCrop ${EMPLOYEE_NAME_FIELDS}`).lean() : [];
+  const emps = ids.length ? await Employee.find({ _id: { $in: ids } }).select(`_id empId empAutoId nickName department departmentId photoUrl photoCrop ${EMPLOYEE_NAME_FIELDS}`).lean() : [];
   const byId = new Map(departments.map((d) => [str(d._id), d]));
   const byCode = new Map(departments.map((d) => [d.code, d]));
   return new Map(
@@ -39,7 +40,7 @@ async function peopleOf(docs, departments) {
         str(e._id),
         {
           id: str(e._id),
-          code: e.empAutoId != null ? String(e.empAutoId) : "",
+          code: employeeCodeOf(e),
           name: employeeFullNameTh(e) || employeeDisplayName(e) || "-",
           sortName: [e.firstNameTh, e.lastNameTh].filter(Boolean).join(" ") || employeeDisplayName(e) || "",
           deptKey: dept ? str(dept._id) : NO_DEPT,

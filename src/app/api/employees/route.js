@@ -12,7 +12,8 @@ import { canAccess } from "@/lib/rbac/access";
 import { assertAssignableRole, RoleError } from "@/lib/rbac/roles";
 import { newAccountPassword } from "@/lib/accounts";
 import { thaiNameError } from "@/lib/employeeName";
-import { fieldFromServerError, firstFormError, isValidLevel, LEVEL_ERROR, validateEmployeeForm } from "@/lib/employeeFormRules";
+import { CODE_TAKEN, isCodeTaken, isDuplicateCodeError, suggestEmployeeCode } from "@/lib/employeeCode";
+import { EMP_CODE_ERROR, EMP_CODE_RE, fieldFromServerError, firstFormError, isValidLevel, LEVEL_ERROR, validateEmployeeForm } from "@/lib/employeeFormRules";
 
 // Which Thai-name field a thaiNameError message is about (for the form).
 const thaiErrorField = (message) => fieldFromServerError({ message });
@@ -101,9 +102,10 @@ export async function POST(req) {
     // 10-digit phone, email shape, Thai title — same messages as the form.
     const createLogin  = g("createLogin").toLowerCase() === "true";
     const accountEmail = g("accountEmail");
+    const typedCode    = g("empId"); // รหัสพนักงาน; blank → generated below
     const formError = firstFormError(
       validateEmployeeForm(
-        { titleTh, firstNameTh, lastNameTh, firstName, lastName, departmentId, positionId, dateOfJoin, phone, email, birthday, address, accountEmail },
+        { titleTh, firstNameTh, lastNameTh, firstName, lastName, departmentId, empId: typedCode, positionId, dateOfJoin, phone, email, birthday, address, accountEmail },
         { mode: "create", createLogin }
       )
     );
@@ -111,6 +113,8 @@ export async function POST(req) {
     if (!isValidLevel(level)) return NextResponse.json({ ok:false, message:LEVEL_ERROR, field:"positionId" }, { status:400, headers:NO_STORE });
     const thaiError = thaiNameError({ titleTh, firstNameTh, lastNameTh }, { mode: "create" });
     if (thaiError) return NextResponse.json({ ok:false, message:thaiError, field:thaiErrorField(thaiError) }, { status:400, headers:NO_STORE });
+    const codeTaken = () => NextResponse.json({ ok:false, message:CODE_TAKEN, field:"empId" }, { status:409, headers:NO_STORE });
+    if (typedCode && (await isCodeTaken(typedCode))) return codeTaken();
 
     const emergency = {
       firstName: g("emergency.firstName"),
@@ -169,6 +173,11 @@ export async function POST(req) {
       photoPublicId = uploaded.public_id || "";
     }
 
+    // --- employee code: as typed, else the suggested next one ---
+    const empId = typedCode || (await suggestEmployeeCode(dep));
+    // A generated code can only fail on a department prefix with other characters.
+    if (!EMP_CODE_RE.test(empId)) return NextResponse.json({ ok:false, message:EMP_CODE_ERROR, field:"empId" }, { status:400, headers:NO_STORE });
+
     // --- running ids ---
     const counterDoc = await Counter.findByIdAndUpdate(
       "employee",
@@ -176,11 +185,6 @@ export async function POST(req) {
       { upsert: true, new: true }
     ).lean();
     const empAutoId = counterDoc.seq;
-
-    const empIdPrefix = dep.empIdPrefix || dep.code || "EMP";
-    const last = await Employee.findOne({ department }).sort({ createdAt: -1 }).lean();
-    const lastRun = last?.empId?.split("-")?.[1] ? Number(last.empId.split("-")[1]) : 0;
-    const empId = `${empIdPrefix}-${String(lastRun + 1).padStart(4, "0")}`;
 
     // --- create user? ---
     let createdUser = null;
@@ -197,7 +201,7 @@ export async function POST(req) {
     }
 
     // --- create employee (link userId ถ้ามี) ---
-    const employee = await Employee.create({
+    const record = {
       empId,
       empAutoId,
       firstName,
@@ -221,7 +225,17 @@ export async function POST(req) {
       photoUrl,
       photoPublicId,
       userId: createdUser?._id || undefined,
-    });
+    };
+    let employee;
+    try {
+      employee = await Employee.create(record);
+    } catch (e) {
+      if (!isDuplicateCodeError(e)) throw e;
+      // Someone saved the same code a moment earlier: drop the account made
+      // just above, so a retry does not find its email taken.
+      if (createdUser) await User.deleteOne({ _id: createdUser._id });
+      return codeTaken();
+    }
 
     if (createdUser) {
       await User.findByIdAndUpdate(createdUser._id, { employeeId: employee._id });

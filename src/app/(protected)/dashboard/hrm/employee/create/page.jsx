@@ -197,6 +197,9 @@ export default function EmployeeCreatePage() {
   const [selectedDepId, setSelectedDepId] = useState("");
   const [positionId, setPositionId] = useState("");
   const [level, setLevel] = useState("");
+  // รหัสพนักงาน: prefilled with the department's next code, HR may overwrite it.
+  const [empId, setEmpId] = useState("");
+  const suggestedCode = useRef("");
 
   // --- ฟอร์มข้อมูลพนักงาน ---
   const [firstName, setFirstName] = useState("");
@@ -311,6 +314,27 @@ export default function EmployeeCreatePage() {
     })();
   }, []);
 
+  // A new department: its suggested code replaces the previous suggestion, never
+  // a code HR typed. On failure the field stays blank and the server generates one.
+  useEffect(() => {
+    const previous = suggestedCode.current;
+    suggestedCode.current = "";
+    if (previous) setEmpId((cur) => (cur === previous ? "" : cur));
+    if (!selectedDepId) return;
+    let alive = true;
+    fetch(`/api/employees/next-id?departmentId=${selectedDepId}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => {
+        if (!alive || !j?.code) return;
+        suggestedCode.current = j.code;
+        setEmpId((cur) => (cur.trim() ? cur : j.code));
+      })
+      .catch((e) => console.error("Fetch suggested code failed", e));
+    return () => {
+      alive = false;
+    };
+  }, [selectedDepId]);
+
   // sync level เมื่อ positions เปลี่ยน
   useEffect(() => {
     if (!positionId) return;
@@ -326,16 +350,13 @@ export default function EmployeeCreatePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [email]);
 
-  // Emp ID Prefix preview
-  const empPrefix = selectedDep?.empIdPrefix || selectedDep?.code || "";
-
   // ---- validation (lib/employeeFormRules.js) ----
   // Nothing is red until the first บันทึก; after that each message clears as
   // soon as its field becomes valid. A server error naming a field stays on
   // that field until its value changes.
   const formValues = {
     titleTh, firstNameTh, lastNameTh, firstName, lastName,
-    departmentId: selectedDepId, positionId, dateOfJoin, phone, email, birthday, address, accountEmail,
+    departmentId: selectedDepId, empId, positionId, dateOfJoin, phone, email, birthday, address, accountEmail,
   };
   const clientErrors = attempted ? validateEmployeeForm(formValues, { mode: "create", createLogin }) : {};
   const serverOnField =
@@ -372,6 +393,7 @@ export default function EmployeeCreatePage() {
         fd.append("firstName", firstName.trim());
         fd.append("lastName", lastName.trim());
         fd.append("nickName", nickName.trim());
+        fd.append("empId", empId.trim());
         fd.append("departmentId", selectedDepId);
         fd.append("department", selectedDep?.code || selectedDep?.name || "");
 
@@ -601,6 +623,18 @@ export default function EmployeeCreatePage() {
                 <FieldError k="departmentId" errors={errors} />
               </div>
 
+              <div className="md:col-span-2">
+                <label htmlFor="emp-empId" className="text-sm text-slate-300">รหัสพนักงาน</label>
+                <input
+                  {...fieldProps("empId")}
+                  className={`mt-1 w-full rounded-xl bg-white/5 px-4 py-2.5 ring-1 ring-white/10 text-slate-100${errRing("empId")}`}
+                  value={empId}
+                  onChange={(e) => setEmpId(e.target.value)}
+                />
+                <FieldError k="empId" errors={errors} />
+                <p className="mt-1 text-xs text-slate-400">ระบบเสนอรหัสถัดไปให้ แก้เองได้</p>
+              </div>
+
               <div>
                 <label htmlFor="emp-positionId" className="text-sm text-slate-300 mt-4 block">
                   ตำแหน่ง<Req />
@@ -710,15 +744,6 @@ export default function EmployeeCreatePage() {
                 </select>
               </div>
             </div>
-
-            {/* preview Emp ID prefix */}
-            <p className="mt-4 text-sm text-slate-400">
-              Emp ID Prefix:{" "}
-              <span className="text-indigo-300 font-medium">
-                {empPrefix || "-"}
-              </span>{" "}
-              (รันเลขตอนบันทึก)
-            </p>
           </section>
 
           {/* Emergency */}
@@ -932,6 +957,9 @@ export default function EmployeeCreatePage() {
                       ชื่อ-สกุล:{" "}
                       <b>{employeeFullNameTh({ titleTh, firstNameTh, lastNameTh }) || "-"}</b>{" "}
                       / {firstName} {lastName} ({nickName || "-"})
+                    </div>
+                    <div>
+                      รหัสพนักงาน: <b>{empId.trim() || "ระบบสร้างให้ตอนบันทึก"}</b>
                     </div>
                     <div>
                       แผนก/ตำแหน่ง:{" "}
