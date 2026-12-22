@@ -103,8 +103,9 @@ export function monthLabel(month) {
 
 /**
  * OT ทั้งหมด filters from URL params (or an object): { q, dept, emp, from,
- * to, view, page }. from / to default to the current month and are swapped
- * when reversed.
+ * to, view, wpage, hpage }. from / to default to the current month and are
+ * swapped when reversed. Round 54: the weekday and holiday sections page
+ * separately (wpage / hpage).
  */
 export function readOtFilters(params) {
   const get = (k) => String((typeof params?.get === "function" ? params.get(k) : params?.[k]) ?? "");
@@ -112,7 +113,7 @@ export function readOtFilters(params) {
   let from = parseDateKey(get("from")) || month.from;
   let to = parseDateKey(get("to")) || month.to;
   if (from > to) [from, to] = [to, from];
-  const page = Math.max(1, Number.parseInt(get("page"), 10) || 1);
+  const pageOf = (k) => Math.max(1, Number.parseInt(get(k), 10) || 1);
   return {
     q: get("q").trim(),
     dept: get("dept").trim(),
@@ -120,6 +121,7 @@ export function readOtFilters(params) {
     from,
     to,
     view: get("view") === "summary" ? "summary" : "list",
-    page,
+    wpage: pageOf("wpage"),
+    hpage: pageOf("hpage"),
   };
 }

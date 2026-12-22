@@ -203,7 +203,11 @@ const monthRange = (key) => {
 };
 
 /** A row of the caller's own requests. `links`: id → date key, for "ขอใหม่แทน …" / "เปลี่ยนไป …". */
-export function otRequestRow(r, links = new Map()) {
+export function otRequestRow(r, links = new Map(), loggedDates = null, today = todayKey()) {
+  const date = dateKeyOf(r.date);
+  // Round 54: an approved request whose day already has an OT record is "ลง OT แล้ว"; one for today
+  // or earlier without a record can be logged (บันทึกลง OT). loggedDates null = not looked up.
+  const logged = r.status === "approved" && !!loggedDates?.has(date);
   return {
     _id: str(r._id),
     date: dateKeyOf(r.date),
@@ -221,6 +225,8 @@ export function otRequestRow(r, links = new Map()) {
     replaces: r.replacesId ? { _id: str(r.replacesId), date: links.get(str(r.replacesId)) || null } : null,
     replacedBy: r.replacedById ? { _id: str(r.replacedById), date: links.get(str(r.replacedById)) || null } : null,
     changeReason: r.changeReason || "",
+    logged,
+    canLog: r.status === "approved" && !!loggedDates && !logged && date <= today,
   };
 }
 
@@ -240,6 +246,11 @@ export async function buildOtRequestContext(session) {
   const links = new Map(mine.map((r) => [str(r._id), dateKeyOf(r.date)]));
   const missing = mine.flatMap((r) => [r.replacesId, r.replacedById]).filter((x) => x && !links.has(str(x)));
   if (missing.length) for (const r of await OtWorkRequest.find({ _id: { $in: missing } }).select("date").lean()) links.set(str(r._id), dateKeyOf(r.date));
+  // Round 54: the OT records on the approved requests' days, in one query.
+  const approvedDates = mine.filter((r) => r.status === "approved").map((r) => r.date);
+  const loggedDates = new Set(
+    approvedDates.length ? (await OTRecord.find({ employeeId: emp._id, date: { $in: approvedDates } }).select("date").lean()).map((d) => dateKeyOf(d.date)) : []
+  );
   const approvedThisMonth = mine.filter((r) => r.status === "approved" && r.date >= from && r.date < to);
   return {
     linked: true,
@@ -253,6 +264,6 @@ export async function buildOtRequestContext(session) {
       approvedHours: approvedThisMonth.reduce((s, r) => s + (r.hours || 0), 0),
       month: today.slice(0, 7),
     },
-    items: mine.map((r) => otRequestRow(r, links)),
+    items: mine.map((r) => otRequestRow(r, links, loggedDates, today)),
   };
 }

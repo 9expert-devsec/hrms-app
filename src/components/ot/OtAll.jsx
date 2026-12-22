@@ -7,6 +7,11 @@
  * from the URL on every render and written back with router.replace —
  * never copied into state (the url-filter-state defect class). The search
  * box is an uncontrolled input; typing updates the URL after a short pause.
+ *
+ * Round 54: weekday and holiday OT are paid at different rates, so the list
+ * is two sections ("OT วันธรรมดา", "OT วันหยุด"), each with its own total (of
+ * every matching row) and its own page in the URL (?wpage= / ?hpage=). On a
+ * phone the rows are stacked cards, never a sideways-scrolling table.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -17,7 +22,7 @@ import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BLUE, FIELD_LINE, INPUT, LINE, 
 import { thaiDateShort } from "@/lib/leave/format";
 import { formatOtHours, hoursNumber, recordedAtText } from "@/lib/ot/format";
 import { readOtFilters } from "@/lib/ot/rules";
-import { CARD, ErrorNote, Modal, OtFields, StatCard, TaskList, api, entryToForm, formProblem, formToBody } from "./otUi";
+import { CARD, EmptySection, ErrorNote, Modal, OtFields, RequestChip, SectionHead, StatCard, TaskList, api, entryToForm, formProblem, formToBody } from "./otUi";
 
 const SEARCH_DELAY_MS = 350;
 const TH = "px-4 py-3 text-left text-[13px] font-semibold whitespace-nowrap";
@@ -59,7 +64,7 @@ export default function OtAll() {
   const searchRef = useRef(null);
   const searchTimer = useRef(null);
 
-  /** Write filter changes to the URL (empty → removed); any filter change goes back to page 1. */
+  /** Write filter changes to the URL (empty → removed); any filter change sends both sections back to page 1. */
   const setParams = useCallback(
     (patch) => {
       const next = new URLSearchParams(qs);
@@ -67,7 +72,10 @@ export default function OtAll() {
         if (v == null || v === "") next.delete(k);
         else next.set(k, String(v));
       }
-      if (!("page" in patch)) next.delete("page");
+      if (!("wpage" in patch) && !("hpage" in patch)) {
+        next.delete("wpage");
+        next.delete("hpage");
+      }
       const s = next.toString();
       router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
     },
@@ -182,10 +190,11 @@ export default function OtAll() {
         </div>
 
         {/* Stats */}
-        <div className="grid gap-3 sm:grid-cols-3" data-testid="ot-all-stats">
-          <StatCard label="รวม OT ช่วงนี้" value={s ? formatOtHours(s.totalHours) : "–"} sub={s ? `${s.count} รายการ` : ""} testid="stat-total" />
-          <StatCard label="พนักงานที่มี OT" value={s ? `${s.people} คน` : "–"} testid="stat-people" />
-          <StatCard label="เฉลี่ยต่อคน" value={s ? formatOtHours(s.avgHours) : "–"} testid="stat-avg" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="ot-all-stats">
+          <StatCard label="OT วันธรรมดา" value={s ? formatOtHours(s.weekday.hours) : "–"} sub={s ? `${s.weekday.count} รายการ` : ""} testid="stat-weekday" />
+          <StatCard label="OT วันหยุด" value={s ? formatOtHours(s.holiday.hours) : "–"} sub={s ? `${s.holiday.count} รายการ` : ""} testid="stat-holiday" />
+          <StatCard label="วันหยุดที่ไม่มีคำขอ" value={s ? `${s.holidayNoRequest} รายการ` : "–"} sub="OT วันหยุดที่ไม่มีคำขอ OT ที่อนุมัติ" testid="stat-no-request" />
+          <StatCard label="พนักงานที่มี OT" value={s ? `${s.people} คน` : "–"} sub={s ? `รวม ${formatOtHours(s.totalHours)}` : ""} testid="stat-people" />
         </div>
 
         {/* View toggle + focus chip */}
@@ -221,86 +230,36 @@ export default function OtAll() {
 
         <ErrorNote>{error}</ErrorNote>
 
-        <div style={{ ...CARD, overflow: "hidden" }}>
-          {loading || stale ? (
-            <div className="flex justify-center py-14">
-              <Loader2 size={22} className="animate-spin" style={{ color: BLUE }} />
-            </div>
-          ) : !data ? null : f.view === "summary" ? (
-            <SummaryTable people={data.people || []} onPick={(id) => setParams({ view: "", emp: id })} />
-          ) : (data.rows || []).length === 0 ? (
-            <p className="py-14 text-center text-[14px]" style={{ color: SLATE }} data-testid="ot-all-empty">
-              ไม่มี OT ในช่วงนี้
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] border-collapse" data-testid="ot-all-table">
-                <thead>
-                  <tr style={{ background: "#F8FAFD", color: SLATE }}>
-                    <th className={TH}>พนักงาน</th>
-                    <th className={TH}>วันที่ทำ</th>
-                    <th className={`${TH} text-center`} style={{ textAlign: "center" }}>
-                      จำนวน
-                    </th>
-                    <th className={TH}>งานที่ทำ</th>
-                    <th className={TH}>บันทึกเมื่อ</th>
-                    <th className={TH} style={{ width: 96 }}>
-                      <span className="sr-only">จัดการ</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.rows.map((r) => (
-                    <tr key={r._id} style={{ borderTop: `1px solid ${LINE}` }} data-testid="ot-all-row">
-                      <td className="max-w-[240px] px-4 py-3.5 align-top">
-                        <Person p={r.employee} />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 align-top text-[14px]" style={{ color: NAVY }}>
-                        {thaiDateShort(r.date)}
-                      </td>
-                      <td className="px-4 py-3.5 text-center align-top text-[14px] font-semibold" style={{ color: NAVY }}>
-                        {hoursNumber(r.hours)}
-                      </td>
-                      <td className="px-4 py-3.5 align-top">
-                        <TaskList entry={r} testid="ot-all-tasks" />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 align-top text-[13px]" style={{ color: MUTED }}>
-                        {recordedAtText(r.createdAt)}
-                      </td>
-                      <td className="px-4 py-3 align-top">
-                        <div className="flex justify-end gap-2">
-                          <button type="button" aria-label="แก้ไข" title="แก้ไข" onClick={() => { setEditError(""); setEdit({ entry: r, form: entryToForm(r) }); }} className={`${ICON_BTN} hover:bg-[#F5F8FF]`} style={{ borderColor: LINE, color: NAVY }} data-testid="ot-all-edit">
-                            <Pencil size={15} />
-                          </button>
-                          <button type="button" aria-label="ลบ" title="ลบ" onClick={() => setConfirm(r)} className={`${ICON_BTN} hover:bg-[#FEF2F2]`} style={{ borderColor: "#FECACA", color: "#DC2626" }} data-testid="ot-all-delete">
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {f.view === "list" && data?.pages > 1 && (
-          <div className="flex items-center justify-end gap-2 text-[13px]" style={{ color: SLATE }} data-testid="ot-pager">
-            <span>
-              หน้า {data.page} / {data.pages} · {s.count} รายการ
-            </span>
-            <button type="button" disabled={data.page <= 1} onClick={() => setParams({ page: data.page - 1 })} aria-label="หน้าก่อน" className={`${BTN_SECONDARY} !min-h-[40px] !px-3`}>
-              <ChevronLeft size={16} />
-            </button>
-            <button type="button" disabled={data.page >= data.pages} onClick={() => setParams({ page: data.page + 1 })} aria-label="หน้าถัดไป" className={`${BTN_SECONDARY} !min-h-[40px] !px-3`}>
-              <ChevronRight size={16} />
-            </button>
+        {loading || stale ? (
+          <div className="flex justify-center py-14" style={CARD}>
+            <Loader2 size={22} className="animate-spin" style={{ color: BLUE }} />
           </div>
+        ) : !data ? null : f.view === "summary" ? (
+          <div style={{ ...CARD, overflow: "hidden" }}>
+            <SummaryTable people={data.people || []} onPick={(id) => setParams({ view: "", emp: id })} />
+          </div>
+        ) : (
+          [
+            ["weekday", "OT วันธรรมดา", "wpage"],
+            ["holiday", "OT วันหยุด", "hpage"],
+          ].map(([type, label, pageKey]) => (
+            <OtSection
+              key={type}
+              type={type}
+              label={label}
+              sec={data[type]}
+              onPage={(n) => setParams({ [pageKey]: n > 1 ? n : "" })}
+              onEdit={(r) => {
+                setEditError("");
+                setEdit({ entry: r, form: entryToForm(r) });
+              }}
+              onDelete={setConfirm}
+            />
+          ))
         )}
 
         <p className="text-[12px]" style={{ color: MUTED }}>
-          “สรุปรายคน” = จำนวนครั้งและรวมชั่วโมงในช่วงวันที่ที่เลือก (คลิกชื่อเพื่อดูรายการ) · ส่งออก Excel ตามตัวกรองปัจจุบัน
+          วันหยุด = วันหยุดประจำสัปดาห์หรือวันหยุดบริษัท (คิดจากวันที่ทำ) · “สรุปรายคน” = จำนวนครั้งและชั่วโมงแยกวันธรรมดา / วันหยุด ในช่วงวันที่ที่เลือก (คลิกชื่อเพื่อดูรายการ) · ส่งออก Excel ตามตัวกรองปัจจุบัน
         </p>
       </div>
 
@@ -344,6 +303,132 @@ export default function OtAll() {
   );
 }
 
+/** Date cell text: the date, and on a holiday its reason underneath. */
+function DateCell({ r }) {
+  return (
+    <>
+      <span className="whitespace-nowrap">{thaiDateShort(r.date)}</span>
+      {r.dayType === "holiday" && r.dayReason ? (
+        <span className="block text-[12px]" style={{ color: "#15803D" }} data-testid="ot-day-reason">
+          {r.dayReason}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function RowButtons({ r, onEdit, onDelete }) {
+  return (
+    <div className="flex justify-end gap-2">
+      <button type="button" aria-label="แก้ไข" title="แก้ไข" onClick={() => onEdit(r)} className={`${ICON_BTN} hover:bg-[#F5F8FF]`} style={{ borderColor: LINE, color: NAVY }} data-testid="ot-all-edit">
+        <Pencil size={15} />
+      </button>
+      <button type="button" aria-label="ลบ" title="ลบ" onClick={() => onDelete(r)} className={`${ICON_BTN} hover:bg-[#FEF2F2]`} style={{ borderColor: "#FECACA", color: "#DC2626" }} data-testid="ot-all-delete">
+        <Trash2 size={15} />
+      </button>
+    </div>
+  );
+}
+
+/** One day-type section: heading + total, a table (md+) or cards (phone), and its own pager. */
+function OtSection({ type, label, sec, onPage, onEdit, onDelete }) {
+  const holiday = type === "holiday";
+  const rows = sec?.rows || [];
+  return (
+    <section style={{ ...CARD, overflow: "hidden" }} data-testid={`ot-section-${type}`}>
+      <SectionHead type={type} label={label} total={sec?.total || { hours: 0, count: 0 }} testid={`ot-section-${type}-head`} />
+      {rows.length === 0 ? (
+        <EmptySection />
+      ) : (
+        <>
+          <table className="hidden w-full border-collapse md:table" data-testid="ot-all-table">
+            <thead>
+              <tr style={{ background: "#F8FAFD", color: SLATE }}>
+                <th className={TH}>พนักงาน</th>
+                <th className={TH}>วันที่ทำ</th>
+                <th className={TH} style={{ textAlign: "center" }}>
+                  จำนวน
+                </th>
+                <th className={TH}>งานที่ทำ</th>
+                {holiday && <th className={TH}>คำขอ OT</th>}
+                <th className={`${TH} hidden lg:table-cell`}>บันทึกเมื่อ</th>
+                <th className={TH} style={{ width: 96 }}>
+                  <span className="sr-only">จัดการ</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r._id} style={{ borderTop: `1px solid ${LINE}` }} data-testid="ot-all-row">
+                  <td className="max-w-[220px] px-4 py-3.5 align-top">
+                    <Person p={r.employee} />
+                  </td>
+                  <td className="px-4 py-3.5 align-top text-[14px]" style={{ color: NAVY }}>
+                    <DateCell r={r} />
+                  </td>
+                  <td className="px-4 py-3.5 text-center align-top text-[14px] font-semibold" style={{ color: NAVY }}>
+                    {hoursNumber(r.hours)}
+                  </td>
+                  <td className="min-w-0 px-4 py-3.5 align-top">
+                    <TaskList entry={r} testid="ot-all-tasks" />
+                  </td>
+                  {holiday && (
+                    <td className="px-4 py-3.5 align-top">
+                      <RequestChip has={r.hasApprovedRequest} />
+                    </td>
+                  )}
+                  <td className="hidden whitespace-nowrap px-4 py-3.5 align-top text-[13px] lg:table-cell" style={{ color: MUTED }}>
+                    {recordedAtText(r.createdAt)}
+                  </td>
+                  <td className="px-4 py-3 align-top">
+                    <RowButtons r={r} onEdit={onEdit} onDelete={onDelete} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ul className="md:hidden" data-testid="ot-all-cards">
+            {rows.map((r) => (
+              <li key={r._id} className="space-y-2.5 px-4 py-3.5" style={{ borderTop: `1px solid ${LINE}` }} data-testid="ot-all-card">
+                <div className="flex items-start justify-between gap-3">
+                  <Person p={r.employee} />
+                  <RowButtons r={r} onEdit={onEdit} onDelete={onDelete} />
+                </div>
+                <div className="flex flex-wrap items-start justify-between gap-2 text-[14px]" style={{ color: NAVY }}>
+                  <div>
+                    <DateCell r={r} />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {holiday && <RequestChip has={r.hasApprovedRequest} />}
+                    <b>{formatOtHours(r.hours)}</b>
+                  </div>
+                </div>
+                <TaskList entry={r} testid="ot-all-tasks" />
+                <p className="text-[12px]" style={{ color: MUTED }}>
+                  บันทึกเมื่อ {recordedAtText(r.createdAt)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {sec?.pages > 1 && (
+        <div className="flex items-center justify-end gap-2 px-4 py-3 text-[13px]" style={{ color: SLATE, borderTop: `1px solid ${LINE}` }} data-testid={`ot-pager-${type}`}>
+          <span>
+            หน้า {sec.page} / {sec.pages}
+          </span>
+          <button type="button" disabled={sec.page <= 1} onClick={() => onPage(sec.page - 1)} aria-label="หน้าก่อน" className={`${BTN_SECONDARY} !min-h-[40px] !px-3`}>
+            <ChevronLeft size={16} />
+          </button>
+          <button type="button" disabled={sec.page >= sec.pages} onClick={() => onPage(sec.page + 1)} aria-label="หน้าถัดไป" className={`${BTN_SECONDARY} !min-h-[40px] !px-3`}>
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function SummaryTable({ people, onPick }) {
   if (!people.length) {
     return (
@@ -352,11 +437,11 @@ function SummaryTable({ people, onPick }) {
       </p>
     );
   }
-  const totalCount = people.reduce((s, p) => s + p.count, 0);
-  const totalHours = people.reduce((s, p) => s + p.hours, 0);
+  const sum = (k) => people.reduce((s, p) => s + p[k], 0);
+  const NUM = "px-4 py-3 text-right text-[14px]";
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] border-collapse" data-testid="ot-summary-table">
+    <>
+      <table className="hidden w-full border-collapse md:table" data-testid="ot-summary-table">
         <thead>
           <tr style={{ background: "#F8FAFD", color: SLATE }}>
             <th className={TH}>พนักงาน</th>
@@ -365,7 +450,13 @@ function SummaryTable({ people, onPick }) {
               จำนวนครั้ง
             </th>
             <th className={TH} style={{ textAlign: "right" }}>
-              รวมชั่วโมง
+              วันธรรมดา (ชม.)
+            </th>
+            <th className={TH} style={{ textAlign: "right" }}>
+              วันหยุด (ชม.)
+            </th>
+            <th className={TH} style={{ textAlign: "right" }}>
+              รวม (ชม.)
             </th>
           </tr>
         </thead>
@@ -383,8 +474,14 @@ function SummaryTable({ people, onPick }) {
               <td className="px-4 py-3 text-center text-[14px]" style={{ color: NAVY }}>
                 {p.count}
               </td>
-              <td className="px-4 py-3 text-right text-[14px] font-semibold" style={{ color: NAVY }}>
-                {formatOtHours(p.hours)}
+              <td className={NUM} style={{ color: NAVY }} data-testid="ot-summary-weekday">
+                {hoursNumber(p.weekdayHours)}
+              </td>
+              <td className={NUM} style={{ color: NAVY }} data-testid="ot-summary-holiday">
+                {hoursNumber(p.holidayHours)}
+              </td>
+              <td className={`${NUM} font-semibold`} style={{ color: NAVY }}>
+                {hoursNumber(p.hours)}
               </td>
             </tr>
           ))}
@@ -393,14 +490,59 @@ function SummaryTable({ people, onPick }) {
               รวม
             </td>
             <td className="px-4 py-3 text-center text-[14px] font-bold" style={{ color: NAVY }}>
-              {totalCount}
+              {sum("count")}
             </td>
-            <td className="px-4 py-3 text-right text-[14px] font-bold" style={{ color: NAVY }}>
-              {formatOtHours(totalHours)}
+            <td className={`${NUM} font-bold`} style={{ color: NAVY }}>
+              {hoursNumber(sum("weekdayHours"))}
+            </td>
+            <td className={`${NUM} font-bold`} style={{ color: NAVY }}>
+              {hoursNumber(sum("holidayHours"))}
+            </td>
+            <td className={`${NUM} font-bold`} style={{ color: NAVY }}>
+              {hoursNumber(sum("hours"))}
             </td>
           </tr>
         </tbody>
       </table>
-    </div>
+      <ul className="md:hidden" data-testid="ot-summary-cards">
+        {[...people, null].map((p) =>
+          p ? (
+            <li key={p.id} className="space-y-2 px-4 py-3.5" style={{ borderTop: `1px solid ${LINE}` }} data-testid="ot-summary-card">
+              <button type="button" onClick={() => onPick(p.id)} className="text-left" title="ดูรายการของคนนี้">
+                <Person p={p} />
+              </button>
+              <SummaryNums count={p.count} weekday={p.weekdayHours} holiday={p.holidayHours} total={p.hours} />
+            </li>
+          ) : (
+            <li key="total" className="space-y-2 px-4 py-3.5" style={{ borderTop: `2px solid ${LINE}`, background: "#F8FAFD" }}>
+              <p className="text-[14px] font-bold" style={{ color: NAVY }}>
+                รวม
+              </p>
+              <SummaryNums count={sum("count")} weekday={sum("weekdayHours")} holiday={sum("holidayHours")} total={sum("hours")} />
+            </li>
+          )
+        )}
+      </ul>
+    </>
+  );
+}
+
+function SummaryNums({ count, weekday, holiday, total }) {
+  return (
+    <dl className="grid grid-cols-4 gap-2 text-[12px]" style={{ color: SLATE }}>
+      {[
+        ["ครั้ง", count],
+        ["ธรรมดา", hoursNumber(weekday)],
+        ["วันหยุด", hoursNumber(holiday)],
+        ["รวม ชม.", hoursNumber(total)],
+      ].map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd className="text-[14px] font-semibold" style={{ color: NAVY }}>
+            {v}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

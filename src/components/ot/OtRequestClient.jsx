@@ -10,8 +10,9 @@
  * NOT the OT record: hours actually worked still go to "OT ของฉัน".
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Info, Loader2, Send, X } from "lucide-react";
+import { CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight, Info, Loader2, Send, X } from "lucide-react";
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BLUE, FOCUS, INPUT, LINE, MUTED, NAVY, PAGE, PAGE_BG, SLATE } from "../hr/hrUi";
 import { thaiDateShort } from "@/lib/leave/format";
 import { parseDateKey, todayKey } from "@/lib/leave/countLeave";
@@ -218,8 +219,24 @@ function SubLine({ r }) {
 function RowActions({ r, onEdit, onChange, onCancel }) {
   const editable = r.status === "pending_approval" || r.status === "returned";
   if (r.status === "cancelled") return null;
+  // Round 54: approved and already in OT ของฉัน → a chip only (the server refuses cancel / change-day then too).
+  if (r.logged) {
+    return (
+      <div className="flex justify-end">
+        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold" style={{ background: "#DCFCE7", color: "#15803D" }} data-testid="ot-req-logged">
+          <Check size={13} />
+          ลง OT แล้ว
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap justify-end gap-2 md:flex-nowrap">
+      {r.canLog && (
+        <Link href={`/dashboard/ot?fromRequest=${r._id}`} className={LINK_BTN} style={{ borderColor: "#BBD3FF", background: "#EFF5FF", color: "#0047C7" }} data-testid="ot-req-log">
+          บันทึกลง OT
+        </Link>
+      )}
       {editable ? (
         <button type="button" onClick={() => onEdit(r)} className={LINK_BTN} style={{ borderColor: LINE, color: NAVY }} data-testid="ot-req-edit">
           แก้ไข
@@ -444,7 +461,7 @@ export default function OtRequestClient() {
                       <col style={{ width: 110 }} />
                       <col />
                       <col style={{ width: 110 }} />
-                      <col style={{ width: 200 }} />
+                      <col style={{ width: 290 }} />
                     </colgroup>
                     <thead>
                       <tr className="text-left text-[13px]" style={{ background: "#F8FAFD", color: SLATE }}>

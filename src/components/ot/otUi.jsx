@@ -3,7 +3,8 @@
 /**
  * Shared pieces of OT ของฉัน and OT ทั้งหมด (round 45): the entry fields
  * (the "บันทึก OT" card and HR's edit dialog use the same ones), the task
- * bullets, stat cards, the month picker and a small modal.
+ * bullets, stat cards, the month picker and a small modal; round 54 adds the
+ * weekday / holiday section heading and the คำขอ OT chip.
  */
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -213,6 +214,47 @@ export function ErrorNote({ children }) {
   return (
     <p role="alert" className="rounded-xl px-3 py-2 text-[13px]" style={{ background: "#FEF2F2", color: "#B91C1C" }}>
       {children}
+    </p>
+  );
+}
+
+/* ── Round 54: weekday / holiday sections ─────────────────────── */
+
+/** Section colours: weekday blue, holiday green (Figma 24:67 / 24:555). */
+export const DAY_TYPE_COLORS = { weekday: "#005CFF", holiday: "#16A34A" };
+
+/** A section heading with its own total: "● OT วันธรรมดา   รวม 12.5 ชม. · 6 รายการ". */
+export function SectionHead({ type, label, total, testid }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3 md:px-5" style={{ borderBottom: `1px solid ${LINE}` }} data-testid={testid}>
+      <h2 className="flex items-center gap-2 text-[16px] font-bold" style={{ color: NAVY }}>
+        <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: DAY_TYPE_COLORS[type] }} />
+        {label}
+      </h2>
+      <p className="text-[13px]" style={{ color: SLATE }} data-testid={testid ? `${testid}-total` : undefined}>
+        รวม <b style={{ color: NAVY }}>{hoursNumber(total.hours)} ชม.</b> · {total.count} รายการ
+      </p>
+    </div>
+  );
+}
+
+/** "คำขอ OT" of a holiday record: an approved OtWorkRequest exists that day, or not. */
+export function RequestChip({ has }) {
+  return (
+    <span
+      className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-semibold"
+      style={has ? { background: "#DCFCE7", color: "#15803D" } : { background: "#FEF3C7", color: "#B45309" }}
+      data-testid="ot-request-chip"
+    >
+      {has ? "มีคำขอ" : "ไม่มีคำขอ"}
+    </span>
+  );
+}
+
+export function EmptySection() {
+  return (
+    <p className="py-8 text-center text-[14px]" style={{ color: SLATE }} data-testid="ot-section-empty">
+      ไม่มีรายการ
     </p>
   );
 }

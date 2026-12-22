@@ -1,6 +1,7 @@
 import "server-only";
 import mongoose from "mongoose";
 import OTRequest from "@/lib/models/OTRequest";
+import OtWorkRequest from "@/models/OtWorkRequest";
 import Employee from "@/models/Employee";
 import Department from "@/models/Department";
 import { canAccess } from "@/lib/rbac/access";
@@ -8,8 +9,11 @@ import { getOwnEmployee } from "@/lib/rbac/scopeQueries";
 import { EMPLOYEE_NAME_FIELDS, employeeDisplayName, employeeFullNameTh, employeeNameSearchText } from "@/lib/employeeName";
 import { employeeCodeOf } from "@/lib/employeeCode";
 import { compareDepartments } from "@/lib/departmentOrder";
-import { addDays, dateKeyOf, keyToDate } from "@/lib/leave/countLeave";
+import { addDays, dateKeyOf, keyToDate, parseDateKey } from "@/lib/leave/countLeave";
+import { getLeaveSettings, weeklyDaysOffOf } from "@/lib/leaveSettings";
+import { listHolidaysBetween } from "@/lib/leave/requests";
 import { OT_MULTIPLE_PER_DAY, canChangeOt, monthRange, readMonth, readOtFilters, tasksOf, validateOtInput } from "./rules";
+import { classifyOt, splitByPerson, splitTotals } from "./dayType";
 import { OT_HTML_MAX, sanitizeOtHtml, tasksFromHtml } from "./richText";
 
 /**
@@ -17,6 +21,13 @@ import { OT_HTML_MAX, sanitizeOtHtml, tasksFromHtml } from "./richText";
  * ทั้งหมด (`ot_all`, everyone, Excel export). Route handlers stay thin and
  * call these; callers must have called dbConnect(). Errors are OtError with
  * an HTTP status and a Thai message.
+ *
+ * Round 54: every record read here carries its day type — `weekday` or
+ * `holiday` (lib/ot/dayType.js, computed on read from the weekly days off and
+ * the Holiday collection, never stored) — and a holiday record carries
+ * `hasApprovedRequest` (an approved OtWorkRequest of the same employee on
+ * that date). Holidays and requests are loaded ONCE per call for the whole
+ * range, never per row. Weekday and holiday OT are listed and totalled apart.
  */
 
 export class OtError extends Error {
@@ -51,11 +62,34 @@ const entryOut = (r) => ({
   _id: str(r._id),
   date: dateKeyOf(r.date),
   hours: r.hours,
+  dayType: r.dayType || null,
+  dayReason: r.dayReason || "",
+  hasApprovedRequest: r.dayType === "holiday" ? !!r.hasApprovedRequest : null,
   tasks: tasksOf(r),
   tasksHtml: r.tasksHtml ? sanitizeOtHtml(r.tasksHtml) || null : null,
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
 });
+
+/** The day-type rules of a date range: weekly days off + the holidays in it (ONE query). */
+async function dayRules(from, to) {
+  const [settings, holidays] = await Promise.all([getLeaveSettings(), listHolidaysBetween(from, to)]);
+  return { weeklyDaysOff: weeklyDaysOffOf(settings), holidays: new Map(holidays.map((h) => [h.date, h.name])) };
+}
+
+const reqKey = (employeeId, date) => `${str(employeeId)}|${dateKeyOf(date)}`;
+
+/** "employeeId|date" of approved OT requests of these employees in the range (ONE query). */
+async function approvedRequestKeys(employeeIds, from, to) {
+  if (!employeeIds.length) return new Set();
+  const reqs = await OtWorkRequest.find({ employeeId: { $in: employeeIds.map(oid) }, status: "approved", date: rangeQuery(from, to) }).select("employeeId date").lean();
+  return new Set(reqs.map((r) => reqKey(r.employeeId, r.date)));
+}
+
+/** Records with dayType / dayReason and, on holidays, hasApprovedRequest. */
+function annotate(docs, rules, approved = new Set()) {
+  return classifyOt(docs, rules).map((d) => (d.dayType === "holiday" ? { ...d, hasApprovedRequest: approved.has(reqKey(d.employeeId, d.date)) } : d));
+}
 
 async function ownEmployee(session) {
   const emp = await getOwnEmployee(session, "_id");
@@ -67,31 +101,67 @@ async function ownEmployee(session) {
 
 /**
  * The caller's entries for one month ("YYYY-MM", default this month), newest
- * first, with the three stats: this month (hours, count), the calendar year
- * of that month (hours), and the latest entry overall (date, hours).
+ * first, each with its day type, and the stats (round 54): weekday and
+ * holiday OT of the month (hours, count) and of the calendar year of that
+ * month (total, split).
  */
 export async function myOt(session, month) {
   const emp = await ownEmployee(session);
   const m = readMonth(month);
   const { from, to } = monthRange(m);
   const year = Number(m.slice(0, 4));
-  const [entries, yearDocs, latest] = await Promise.all([
+  const [yFrom, yTo] = [`${year}-01-01`, `${year}-12-31`];
+  const [entries, yearDocs, rules, approved] = await Promise.all([
     OTRequest.find({ employeeId: emp._id, date: rangeQuery(from, to) }).lean(),
-    OTRequest.find({ employeeId: emp._id, date: rangeQuery(`${year}-01-01`, `${year}-12-31`) }).select("hours").lean(),
-    OTRequest.findOne({ employeeId: emp._id }).sort({ date: -1, createdAt: -1 }).select("date hours").lean(),
+    OTRequest.find({ employeeId: emp._id, date: rangeQuery(yFrom, yTo) }).select("date hours").lean(),
+    dayRules(yFrom, yTo),
+    approvedRequestKeys([str(emp._id)], from, to),
   ]);
   entries.sort(byNewest);
+  const rows = annotate(entries, rules, approved);
+  const monthSplit = splitTotals(rows);
+  const yearSplit = splitTotals(annotate(yearDocs, rules));
   return {
     month: m,
-    entries: entries.map(entryOut),
+    entries: rows.map(entryOut),
     stats: {
-      monthHours: sumHours(entries),
-      monthCount: entries.length,
+      weekday: monthSplit.weekday,
+      holiday: monthSplit.holiday,
       year,
-      yearHours: sumHours(yearDocs),
-      latest: latest ? { date: dateKeyOf(latest.date), hours: latest.hours } : null,
+      yearHours: yearSplit.total.hours,
+      yearWeekdayHours: yearSplit.weekday.hours,
+      yearHolidayHours: yearSplit.holiday.hours,
     },
   };
+}
+
+/**
+ * OT ของฉัน form notice (round 54): is `date` a holiday, and has the caller
+ * an OT request for it? → { date, dayType, dayReason, request: "approved" | "pending" | null }.
+ */
+export async function myOtDay(session, date) {
+  const emp = await ownEmployee(session);
+  const key = parseDateKey(String(date || ""));
+  if (!key) throw new OtError("วันที่ไม่ถูกต้อง", 400);
+  const [rules, reqs] = await Promise.all([
+    dayRules(key, key),
+    OtWorkRequest.find({ employeeId: emp._id, date: keyToDate(key), status: { $in: ["approved", "pending_approval"] } }).select("status").lean(),
+  ]);
+  const [{ dayType, dayReason }] = classifyOt([{ date: key }], rules);
+  const request = reqs.some((r) => r.status === "approved") ? "approved" : reqs.length ? "pending" : null;
+  return { date: key, dayType, dayReason, request };
+}
+
+/**
+ * บันทึกลง OT (round 54): the caller's own APPROVED OT request → the OT ของฉัน
+ * form values { date, hours, work }. Nothing is saved here.
+ */
+export async function otPrefill(session, requestId) {
+  const emp = await ownEmployee(session);
+  const _id = oid(requestId);
+  const r = _id ? await OtWorkRequest.findOne({ _id, employeeId: emp._id, status: "approved" }).select("date hours work").lean() : null;
+  if (!r) throw new OtError("ไม่พบคำขอ OT ที่อนุมัติแล้ว", 404);
+  return { date: dateKeyOf(r.date), hours: r.hours, work: r.work || "" };
 }
 
 /** B2: with OT_MULTIPLE_PER_DAY off, one entry per employee and day. */
@@ -225,26 +295,25 @@ async function filteredEntries(filters) {
       ];
     })
   );
+  // Round 54: day type and (holidays) approved request — one query each for the whole range.
+  const [rules, approved] = await Promise.all([dayRules(f.from, f.to), approvedRequestKeys(empIds, f.from, f.to)]);
+  const typed = annotate(docs, rules, approved);
   const missing = { id: "", code: "", name: "(ไม่พบข้อมูลพนักงาน)", sortName: "", nickName: "", position: "", deptKey: NO_DEPT, deptName: NO_DEPT_LABEL, photoUrl: null, photoCrop: null, search: "" };
   const needle = f.q.toLowerCase().replace(/\s+/g, "");
-  const rows = docs
+  const rows = typed
     .map((d) => ({ doc: d, emp: people.get(str(d.employeeId)) || missing }))
     .filter(({ emp }) => (!f.emp || emp.id === f.emp) && (!f.dept || emp.deptKey === f.dept) && (!needle || emp.search.includes(needle)))
     .sort((a, b) => b.doc.date - a.doc.date || a.emp.sortName.localeCompare(b.emp.sortName, "th") || new Date(a.doc.createdAt) - new Date(b.doc.createdAt));
   return { f, rows, departments };
 }
 
-/** Per person: count and hours, most hours first (then name). */
+/** Per person: count, weekday / holiday / total hours, most hours first (then name). */
 function summarize(rows) {
-  const map = new Map();
-  for (const { doc, emp } of rows) {
-    const key = emp.id || str(doc.employeeId);
-    if (!map.has(key)) map.set(key, { ...emp, id: key, count: 0, hours: 0 });
-    const p = map.get(key);
-    p.count += 1;
-    p.hours = round1(p.hours + (Number(doc.hours) || 0));
-  }
-  return [...map.values()].sort((a, b) => b.hours - a.hours || a.sortName.localeCompare(b.sortName, "th"));
+  return splitByPerson(
+    rows.map(({ doc, emp }) => ({ ...doc, emp })),
+    (r) => r.emp.id || str(r.employeeId),
+    (r) => r.emp
+  ).sort((a, b) => b.hours - a.hours || a.sortName.localeCompare(b.sortName, "th"));
 }
 
 /** A person without the server-only sort / search keys. */
@@ -255,31 +324,49 @@ function personOut(person) {
   return p;
 }
 
-/** GET /api/ot/all: stats for the range, then one page of entries or the per-person summary. */
-export async function allOt(filters) {
-  const { f, rows, departments } = await filteredEntries(filters);
-  const people = summarize(rows);
-  const totalHours = sumHours(rows.map((r) => r.doc));
-  const out = {
-    filters: f,
-    departments: departments.map((d) => ({ id: str(d._id), name: d.name || d.code })),
-    stats: { totalHours, count: rows.length, people: people.length, avgHours: people.length ? round1(totalHours / people.length) : 0 },
-    focus: f.emp ? personOut(people.find((p) => p.id === f.emp) || { id: f.emp, name: "", search: "", sortName: "" }) : null,
-  };
-  if (f.view === "summary") return { ...out, people: people.map(personOut) };
+/** One section of the list: its total (every matching row) and one page of it. */
+function section(rows, wanted) {
   const pages = Math.max(1, Math.ceil(rows.length / OT_PAGE_SIZE));
-  const page = Math.min(f.page, pages);
+  const page = Math.min(wanted, pages);
   return {
-    ...out,
+    total: { hours: sumHours(rows.map((r) => r.doc)), count: rows.length },
     page,
     pages,
-    pageSize: OT_PAGE_SIZE,
     rows: rows.slice((page - 1) * OT_PAGE_SIZE, page * OT_PAGE_SIZE).map(({ doc, emp }) => ({ ...entryOut(doc), employee: personOut(emp) })),
   };
 }
 
-/** The export's data: every matching entry (same filter and sort as the page) and the summary. */
+/**
+ * GET /api/ot/all: stats for the range, then the two sections (weekday,
+ * holiday — each with its own total and page, ?wpage= / ?hpage=) or the
+ * per-person summary with the split hours.
+ */
+export async function allOt(filters) {
+  const { f, rows, departments } = await filteredEntries(filters);
+  const people = summarize(rows);
+  const split = splitTotals(rows.map((r) => r.doc));
+  const weekdayRows = rows.filter((r) => r.doc.dayType !== "holiday");
+  const holidayRows = rows.filter((r) => r.doc.dayType === "holiday");
+  const out = {
+    filters: f,
+    departments: departments.map((d) => ({ id: str(d._id), name: d.name || d.code })),
+    stats: {
+      weekday: split.weekday,
+      holiday: split.holiday,
+      holidayNoRequest: holidayRows.filter((r) => !r.doc.hasApprovedRequest).length,
+      people: people.length,
+      totalHours: split.total.hours,
+      count: split.total.count,
+    },
+    focus: f.emp ? personOut(people.find((p) => p.id === f.emp) || { id: f.emp, name: "", search: "", sortName: "" }) : null,
+  };
+  if (f.view === "summary") return { ...out, people: people.map(personOut) };
+  return { ...out, pageSize: OT_PAGE_SIZE, weekday: section(weekdayRows, f.wpage), holiday: section(holidayRows, f.hpage) };
+}
+
+/** The export's data: every matching entry (same filter and sort as the page), split by day type, and the summary. */
 export async function otExportData(filters) {
   const { f, rows } = await filteredEntries(filters);
-  return { filters: f, rows: rows.map(({ doc, emp }) => ({ ...entryOut(doc), employee: emp })), people: summarize(rows) };
+  const out = rows.map(({ doc, emp }) => ({ ...entryOut(doc), employee: emp }));
+  return { filters: f, weekday: out.filter((r) => r.dayType !== "holiday"), holiday: out.filter((r) => r.dayType === "holiday"), people: summarize(rows) };
 }
