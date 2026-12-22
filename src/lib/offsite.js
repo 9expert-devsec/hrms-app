@@ -11,6 +11,7 @@ import { notifyTransitions } from "@/lib/offsiteNotify";
 import { HEAD_FIELDS } from "@/lib/hod";
 import { EMPLOYEE_NAME_FIELDS, employeeDisplayName, employeeFullNameTh } from "@/lib/employeeName";
 import { signaturePngError } from "@/lib/signaturePng";
+import { keyToDate } from "@/lib/leave/countLeave";
 import {
   ACTIVE_APPROVAL_STATUSES,
   AMEND_REASON_MAX,
@@ -597,27 +598,22 @@ export async function getPrintable(session, id) {
 }
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 /**
- * HR-wide list (offsite_hr; the route guards it). Every status but draft.
- * Filters: status, month "YYYY-MM" (workDate), department (creator's
+ * The query of the HR-wide list (round 55) — the page (listAllRequests) and
+ * the Excel export (offsiteExportData) both use it. `f`: readOffsiteAllFilters
+ * (offsiteRules.js). Every status but draft. Filters: status, the period
+ * (workDate within from–to; ทั้งหมด = no limit), department (creator's
  * department snapshot), q (docNo, job name, creator / member names — Thai
  * from the snapshots, English and nicknames via the Employee name fields;
- * every word must match). Newest work date first, paged.
+ * every word must match).
  */
-export async function listAllRequests({ status, month, department, q, page = 1, pageSize = 20 } = {}) {
+export async function offsiteAllQuery(f) {
   const and = [{ status: { $ne: "draft" } }];
-  if (status && status !== "draft") and.push({ status });
-  const m = typeof month === "string" ? month.match(MONTH_RE) : null;
-  if (m) {
-    const from = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1));
-    const to = new Date(Date.UTC(Number(m[1]), Number(m[2]), 1));
-    and.push({ workDate: { $gte: from, $lt: to } });
-  }
-  if (clean(department)) and.push({ creatorDepartment: clean(department) });
-
-  for (const word of clean(q).split(/\s+/).filter(Boolean).slice(0, 5)) {
+  if (f.status && f.status !== "draft") and.push({ status: f.status });
+  if (f.period?.range) and.push({ workDate: { $gte: keyToDate(f.period.range.from), $lte: keyToDate(f.period.range.to) } });
+  if (clean(f.department)) and.push({ creatorDepartment: clean(f.department) });
+  for (const word of clean(f.q).split(/\s+/).filter(Boolean).slice(0, 5)) {
     const rx = new RegExp(escapeRegex(word), "i");
     const empIds = (
       await Employee.find({ $or: [{ firstName: rx }, { lastName: rx }, { firstNameTh: rx }, { lastNameTh: rx }, { nickName: rx }] })
@@ -629,13 +625,20 @@ export async function listAllRequests({ status, month, department, q, page = 1, 
       $or: [{ docNo: rx }, { jobName: rx }, { creatorNameTh: rx }, { "members.nameSnapshot": rx }, ...(empIds.length ? [{ "members.employee": { $in: empIds } }] : [])],
     });
   }
+  return { $and: and };
+}
 
-  const query = { $and: and };
+const ALL_SORT = { workDate: -1, createdAt: -1 };
+
+/** HR-wide list (offsite_hr; the route guards it): one page of rows, newest work date first. */
+export async function listAllRequests(f, { pageSize = 20 } = {}) {
+  const query = await offsiteAllQuery(f);
   const size = Math.min(Math.max(Number(pageSize) || 20, 1), 100);
-  const current = Math.max(Number(page) || 1, 1);
-  const [total, docs, departments] = await Promise.all([
-    OffsiteRequest.countDocuments(query),
-    OffsiteRequest.find(query).select(LIST_PROJECTION).sort({ workDate: -1, createdAt: -1 }).skip((current - 1) * size).limit(size).lean(),
+  const total = await OffsiteRequest.countDocuments(query);
+  const pages = Math.max(1, Math.ceil(total / size));
+  const current = Math.min(Math.max(Number(f.page) || 1, 1), pages);
+  const [docs, departments] = await Promise.all([
+    OffsiteRequest.find(query).select(LIST_PROJECTION).sort(ALL_SORT).skip((current - 1) * size).limit(size).lean(),
     OffsiteRequest.distinct("creatorDepartment", { status: { $ne: "draft" } }),
   ]);
   return {
@@ -656,6 +659,34 @@ export async function listAllRequests({ status, month, department, q, page = 1, 
       progress: progressOf(d),
     })),
   };
+}
+
+/**
+ * The Excel export (round 55): EVERY request matching the list's filters
+ * (same query, same order), with its members. No signatures, no events.
+ */
+export async function offsiteExportData(f) {
+  const query = await offsiteAllQuery(f);
+  const docs = await OffsiteRequest.find(query).select(LIST_PROJECTION).sort(ALL_SORT).lean();
+  return docs.map((d) => {
+    const leader = (d.members || []).find((m) => d.leader && str(m.employee) === str(d.leader));
+    return {
+      docNo: d.docNo || "",
+      jobName: d.jobName,
+      workDate: d.workDate,
+      startTime: d.startTime || "",
+      endTime: d.endTime || "",
+      placeName: d.placeName || "",
+      creatorNameTh: d.creatorNameTh || "",
+      creatorDepartment: d.creatorDepartment || "",
+      leaderName: leader?.nameSnapshot || "",
+      memberCount: (d.members || []).length,
+      status: d.status,
+      progress: progressOf(d),
+      hrSummary: d.hrSummary || null,
+      members: (d.members || []).map((m) => ({ name: m.nameSnapshot || "", duty: m.duty || "", status: m.status })),
+    };
+  });
 }
 
 /**

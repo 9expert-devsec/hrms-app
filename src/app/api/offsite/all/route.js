@@ -1,9 +1,11 @@
 // src/app/api/offsite/all/route.js — HR-wide list of off-site requests (offsite_hr).
-// ?status=&month=YYYY-MM&department=&q=&page= ; drafts never included.
+// ?status=&period=&date=&month=&year=&from=&to=&department=&q=&page= (offsiteRules readOffsiteAllFilters,
+// round 55 — the export reads the same); drafts never included.
 import { NextResponse } from "next/server";
 import dbConnect from "@/lib/mongoose";
 import { requirePageApi } from "@/lib/rbac/guard";
 import { listAllRequests, listVersion, offsiteErrorResponse } from "@/lib/offsite";
+import { readOffsiteAllFilters } from "@/lib/offsiteRules";
 
 export const dynamic = "force-dynamic";
 
@@ -14,13 +16,7 @@ export async function GET(req) {
     await dbConnect();
     const sp = new URL(req.url).searchParams;
     const [out, { version }] = await Promise.all([
-      listAllRequests({
-        status: sp.get("status") || "",
-        month: sp.get("month") || "",
-        department: sp.get("department") || "",
-        q: sp.get("q") || "",
-        page: sp.get("page") || 1,
-      }),
+      listAllRequests(readOffsiteAllFilters(sp)),
       listVersion(gate.session, "all"),
     ]);
     return NextResponse.json({ ...out, version }, { headers: { "Cache-Control": "no-store" } });

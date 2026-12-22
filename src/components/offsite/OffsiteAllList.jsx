@@ -1,48 +1,80 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+/**
+ * คำขอทำงานนอกสถานที่ทั้งหมด (offsite_hr). Round 55 (Figma "คำขอทำงานนอก
+ * สถานที่ทั้งหมด (HR)"): the period filter (ทั้งหมด / วัน / เดือน / ปี /
+ * กำหนดช่วง, matched on workDate) replaces the month input, ส่งออก Excel of
+ * every matching request, and the filters live in the URL ONLY — read from
+ * useSearchParams on every render and written back with router.replace,
+ * never copied into state (reload and Back keep them). Paging and filtering
+ * run on the server (offsiteAllQuery — the export uses the same query).
+ * Live refresh: the version watch reloads quietly when anything changes.
+ * Desktop: a table; phones: stacked cards.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Loader2, Search, ChevronLeft, ChevronRight } from "lucide-react";
-import { OFFSITE_STATUSES, STATUS_LABELS, PROGRESS_STEPS, formatWorkDateTh } from "@/lib/offsiteRules";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Search } from "lucide-react";
+import PeriodFilter from "../hr/PeriodFilter";
+import { BLUE, BTN_PRIMARY, BTN_SECONDARY, INPUT, LINE, MUTED, NAVY, PAGE, PAGE_BG, SLATE } from "../hr/hrUi";
+import { ALL_LIST_STATUSES, STATUS_LABELS, currentStepText, formatWorkDateTh, offsiteAllParams, readOffsiteAllFilters } from "@/lib/offsiteRules";
+import { periodQuery } from "@/lib/period";
 import { useVersionWatch } from "../useVisibilityPoll";
-import { CARD, INPUT_STYLE, NAVY, SLATE, Button, ErrorBox, LiveToast, StatusChip, api } from "./ui";
+import { LiveToast, StatusChip, api } from "./ui";
 
 const TOAST_MS = 3000;
+const SEARCH_DELAY_MS = 350;
+const CARD = { background: "#fff", border: `1px solid ${LINE}`, borderRadius: 16 };
+const TH = "px-4 py-3 text-left text-[13px] font-semibold whitespace-nowrap";
 
-const FILTER_STATUSES = OFFSITE_STATUSES.filter((s) => s !== "draft");
-
-/** ขั้นปัจจุบัน column. */
-function currentStep(it) {
-  if (it.status === "cancelled") return "—";
-  if (it.status === "approved") return "อนุมัติแล้ว";
-  return PROGRESS_STEPS[it.progress?.position ?? 0];
+function FilterSelect({ value, onChange, label, testid, children }) {
+  return (
+    <div className="relative w-full sm:w-[180px]">
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} className={`${INPUT} appearance-none pr-9`} data-testid={testid}>
+        {children}
+      </select>
+      <ChevronDown size={17} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" style={{ color: SLATE }} />
+    </div>
+  );
 }
 
-/** HR-wide list (offsite_hr): filters and paging run on the server. */
 export default function OffsiteAllList() {
-  const [filters, setFilters] = useState({ status: "", month: "", department: "", q: "" });
-  const [query, setQuery] = useState(filters); // applied filters
-  const [page, setPage] = useState(1);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const qs = searchParams.toString();
+  const f = useMemo(() => readOffsiteAllFilters(new URLSearchParams(qs)), [qs]);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [toast, setToast] = useState(false);
   const toastTimer = useRef(null);
+  const searchRef = useRef(null);
+  const searchTimer = useRef(null);
 
-  // `quiet`: a live refresh — the table stays on screen while it reloads; the filter inputs are never touched.
+  const setParams = useCallback(
+    (patch) => {
+      const next = new URLSearchParams(qs);
+      for (const [k, v] of Object.entries(patch)) {
+        if (v == null || v === "") next.delete(k);
+        else next.set(k, String(v));
+      }
+      if (!("page" in patch)) next.delete("page");
+      const s = next.toString();
+      router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
+    },
+    [qs, pathname, router]
+  );
+
+  // `quiet`: a live refresh — the table stays on screen while it reloads.
   const load = useCallback(
     async (quiet = false) => {
-      if (!quiet) {
-        setData(null);
-        setError("");
-      }
-      const qs = new URLSearchParams({ ...query, page: String(page) });
+      if (!quiet) setError("");
       await api(`/api/offsite/all?${qs}`)
         .then(setData)
         .catch((e) => setError(e.message));
     },
-    [query, page]
+    [qs]
   );
-
   useEffect(() => {
     load();
   }, [load]);
@@ -55,130 +87,162 @@ export default function OffsiteAllList() {
     toastTimer.current = setTimeout(() => setToast(false), TOAST_MS);
   });
 
-  const apply = (patch = {}) => {
-    const next = { ...filters, ...patch };
-    setFilters(next);
-    setQuery(next);
-    setPage(1);
+  // The search box follows the URL (Back, ล้างตัวกรอง) unless the user is typing in it.
+  useEffect(() => {
+    const el = searchRef.current;
+    if (el && document.activeElement !== el && el.value !== f.q) el.value = f.q;
+  }, [f.q]);
+  useEffect(() => () => clearTimeout(searchTimer.current), []);
+  const onSearch = (e) => {
+    const v = e.target.value;
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => setParams({ q: v.trim() }), SEARCH_DELAY_MS);
   };
+
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
-  const select = { ...INPUT_STYLE, width: "auto", minWidth: 150 };
+  const items = data?.items || [];
+  const exportHref = `/api/offsite/all/export?${new URLSearchParams({ ...offsiteAllParams(f), ...periodQuery(f.period) })}`;
+  const departments = data?.departments || (f.department ? [f.department] : []);
+  const docLink = (it) => (
+    <Link href={`/dashboard/offsite/${it._id}`} className="font-semibold" style={{ color: BLUE }} data-testid="offsite-all-doc">
+      {it.docNo || "ยังไม่ออกเลข"}
+    </Link>
+  );
 
   return (
-    <div className="space-y-6">
+    <div className={PAGE} style={PAGE_BG}>
       <LiveToast show={toast} />
-      <h1 style={{ color: NAVY, fontSize: "1.5rem", fontWeight: 600 }}>คำขอทำงานนอกสถานที่ทั้งหมด</h1>
-
-      <form
-        className="flex flex-wrap items-end gap-3 p-4"
-        style={CARD}
-        onSubmit={(e) => {
-          e.preventDefault();
-          apply();
-        }}
-      >
-        <label className="text-xs" style={{ color: SLATE }}>
-          สถานะ
-          <select className="mt-1 block" style={select} value={filters.status} onChange={(e) => apply({ status: e.target.value })} aria-label="สถานะ">
-            <option value="">ทั้งหมด</option>
-            {FILTER_STATUSES.map((s) => (
-              <option key={s} value={s}>{STATUS_LABELS[s]}</option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs" style={{ color: SLATE }}>
-          เดือนที่ทำงาน
-          <input type="month" className="mt-1 block" style={select} value={filters.month} onChange={(e) => apply({ month: e.target.value })} aria-label="เดือนที่ทำงาน" />
-        </label>
-        <label className="text-xs" style={{ color: SLATE }}>
-          แผนก
-          <select className="mt-1 block" style={select} value={filters.department} onChange={(e) => apply({ department: e.target.value })} aria-label="แผนก">
-            <option value="">ทุกแผนก</option>
-            {(data?.departments || (filters.department ? [filters.department] : [])).map((d) => (
-              <option key={d} value={d}>{d}</option>
-            ))}
-          </select>
-        </label>
-        <label className="min-w-[240px] flex-1 text-xs" style={{ color: SLATE }}>
-          ค้นหา
-          <span className="mt-1 flex items-center gap-2" style={{ ...INPUT_STYLE, padding: "8px 12px" }}>
-            <Search size={14} />
-            <input
-              className="flex-1 outline-none"
-              style={{ color: NAVY }}
-              placeholder="เลขที่ / ชื่องาน / ชื่อสมาชิก (ไทยหรืออังกฤษ)"
-              value={filters.q}
-              onChange={(e) => setFilters({ ...filters, q: e.target.value })}
-              aria-label="ค้นหา"
-            />
-          </span>
-        </label>
-        <Button type="submit">ค้นหา</Button>
-      </form>
-
-      <ErrorBox>{error}</ErrorBox>
-
-      <div className="overflow-x-auto p-2" style={CARD}>
-        <table className="w-full text-sm" data-testid="offsite-all-table">
-          <thead>
-            <tr className="text-left text-xs" style={{ color: SLATE }}>
-              <th className="px-3 py-2">เลขที่</th>
-              <th className="px-3 py-2">ชื่องาน</th>
-              <th className="px-3 py-2">วันที่ทำงาน</th>
-              <th className="px-3 py-2">ผู้สร้าง</th>
-              <th className="px-3 py-2">แผนก</th>
-              <th className="px-3 py-2 text-right">จำนวนคน</th>
-              <th className="px-3 py-2">สถานะ</th>
-              <th className="px-3 py-2">ขั้นปัจจุบัน</th>
-            </tr>
-          </thead>
-          <tbody>
-            {!data && !error && (
-              <tr>
-                <td colSpan={8} className="px-3 py-6">
-                  <Loader2 className="animate-spin" size={18} />
-                </td>
-              </tr>
-            )}
-            {data && data.items.length === 0 && (
-              <tr>
-                <td colSpan={8} className="px-3 py-6 text-center" style={{ color: SLATE }}>ไม่พบคำขอตามเงื่อนไข</td>
-              </tr>
-            )}
-            {(data?.items || []).map((it) => (
-              <tr key={it._id} className="border-t" style={{ borderColor: "#EEF2F7", color: NAVY }}>
-                <td className="px-3 py-2 whitespace-nowrap">
-                  <Link href={`/dashboard/offsite/${it._id}`} className="underline" style={{ color: "#005CFF" }}>
-                    {it.docNo || "ยังไม่ออกเลข"}
-                  </Link>
-                </td>
-                <td className="px-3 py-2">{it.jobName}</td>
-                <td className="px-3 py-2 whitespace-nowrap">{formatWorkDateTh(it.workDate)}</td>
-                <td className="px-3 py-2">{it.creatorNameTh}</td>
-                <td className="px-3 py-2">{it.creatorDepartment}</td>
-                <td className="px-3 py-2 text-right">{it.memberCount}</td>
-                <td className="px-3 py-2"><StatusChip status={it.status} /></td>
-                <td className="px-3 py-2 text-xs" style={{ color: SLATE }}>{currentStep(it)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {data && (
-        <div className="flex items-center justify-between text-sm" style={{ color: SLATE }}>
-          <span>ทั้งหมด {data.total} รายการ</span>
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="หน้าก่อน">
-              <ChevronLeft size={14} />
-            </Button>
-            <span>หน้า {page} / {pages}</span>
-            <Button variant="secondary" disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label="หน้าถัดไป">
-              <ChevronRight size={14} />
-            </Button>
-          </div>
+      <div className="mx-auto max-w-[1200px] space-y-4" data-testid="offsite-all">
+        <div className="flex flex-wrap items-center gap-3">
+          <PeriodFilter value={f.period} onChange={setParams} idPrefix="offsite-all" />
+          <a href={exportHref} className={`${BTN_PRIMARY} w-full md:ml-auto md:w-auto`} data-testid="offsite-all-export" download>
+            <Download size={17} /> ส่งออก Excel
+          </a>
         </div>
-      )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative w-full sm:w-[280px]">
+            <label htmlFor="offsite-all-q" className="sr-only">
+              ค้นหา
+            </label>
+            <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: MUTED }} />
+            <input id="offsite-all-q" ref={searchRef} type="search" defaultValue={f.q} onChange={onSearch} placeholder="เลขที่ / ชื่องาน / ชื่อคน" className={`${INPUT} pl-10`} data-testid="offsite-all-search" />
+          </div>
+          <FilterSelect value={f.department} onChange={(department) => setParams({ department })} label="แผนก" testid="offsite-all-dept">
+            <option value="">ทุกแผนก</option>
+            {departments.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </FilterSelect>
+          <FilterSelect value={f.status} onChange={(status) => setParams({ status })} label="สถานะ" testid="offsite-all-status">
+            <option value="">ทุกสถานะ</option>
+            {ALL_LIST_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {STATUS_LABELS[s]}
+              </option>
+            ))}
+          </FilterSelect>
+          <button type="button" onClick={() => router.replace(pathname, { scroll: false })} className="min-h-[44px] px-1 text-[14px] font-semibold" style={{ color: BLUE }} data-testid="offsite-all-clear">
+            ล้างตัวกรอง
+          </button>
+        </div>
+
+        {error && (
+          <p role="alert" className="rounded-xl px-3 py-2 text-[13px]" style={{ background: "#FEF2F2", color: "#B91C1C" }}>
+            {error}
+          </p>
+        )}
+
+        <div style={{ ...CARD, overflow: "hidden" }}>
+          {!data && !error ? (
+            <div className="flex justify-center py-14">
+              <Loader2 size={22} className="animate-spin" style={{ color: BLUE }} />
+            </div>
+          ) : !data ? null : items.length === 0 ? (
+            <p className="py-14 text-center text-[14px]" style={{ color: SLATE }} data-testid="offsite-all-empty">
+              ไม่พบคำขอตามเงื่อนไข
+            </p>
+          ) : (
+            <>
+              <table className="hidden w-full border-collapse lg:table" data-testid="offsite-all-table">
+                <thead>
+                  <tr style={{ background: "#F8FAFD", color: SLATE }}>
+                    <th className={TH}>เลขที่</th>
+                    <th className={TH}>ชื่องาน</th>
+                    <th className={TH}>วันที่ทำงาน</th>
+                    <th className={TH}>ผู้สร้าง</th>
+                    <th className={TH}>แผนก</th>
+                    <th className={TH} style={{ textAlign: "right" }}>
+                      จำนวนคน
+                    </th>
+                    <th className={TH}>สถานะ</th>
+                    <th className={TH}>ขั้นปัจจุบัน</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((it) => (
+                    <tr key={it._id} style={{ borderTop: `1px solid ${LINE}`, color: NAVY }} className="text-[14px]" data-testid="offsite-all-row">
+                      <td className="whitespace-nowrap px-4 py-3">{docLink(it)}</td>
+                      <td className="px-4 py-3">{it.jobName}</td>
+                      <td className="whitespace-nowrap px-4 py-3">{formatWorkDateTh(it.workDate)}</td>
+                      <td className="px-4 py-3">{it.creatorNameTh}</td>
+                      <td className="px-4 py-3">{it.creatorDepartment}</td>
+                      <td className="px-4 py-3 text-right">{it.memberCount}</td>
+                      <td className="px-4 py-3">
+                        <StatusChip status={it.status} />
+                      </td>
+                      <td className="px-4 py-3 text-[13px]" style={{ color: SLATE }}>
+                        {currentStepText(it)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <ul className="lg:hidden" data-testid="offsite-all-cards">
+                {items.map((it, i) => (
+                  <li key={it._id} className="space-y-1.5 px-4 py-3.5 text-[14px]" style={{ borderTop: i ? `1px solid ${LINE}` : undefined, color: NAVY }} data-testid="offsite-all-card">
+                    <div className="flex items-start justify-between gap-3">
+                      {docLink(it)}
+                      <StatusChip status={it.status} />
+                    </div>
+                    <p className="font-semibold">{it.jobName}</p>
+                    <p className="text-[13px]" style={{ color: SLATE }}>
+                      {formatWorkDateTh(it.workDate)} · {it.creatorNameTh} · {it.creatorDepartment}
+                    </p>
+                    <p className="text-[13px]" style={{ color: SLATE }}>
+                      {it.memberCount} คน · ขั้นปัจจุบัน: {currentStepText(it)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+
+        {data && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]" style={{ color: SLATE }}>
+            <span data-testid="offsite-all-total">ทั้งหมด {data.total} รายการ</span>
+            {pages > 1 && (
+              <div className="flex items-center gap-2" data-testid="offsite-all-pager">
+                <span>
+                  หน้า {data.page} / {pages}
+                </span>
+                <button type="button" disabled={data.page <= 1} onClick={() => setParams({ page: data.page - 1 })} aria-label="หน้าก่อน" className={`${BTN_SECONDARY} !min-h-[40px] !px-3`}>
+                  <ChevronLeft size={16} />
+                </button>
+                <button type="button" disabled={data.page >= pages} onClick={() => setParams({ page: data.page + 1 })} aria-label="หน้าถัดไป" className={`${BTN_SECONDARY} !min-h-[40px] !px-3`}>
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            )}
+            <span className="w-full text-[12px] md:w-auto" style={{ color: MUTED }}>
+              ส่งออก Excel ได้ทุกรายการที่ตรงกับตัวกรอง ไม่ใช่แค่หน้าที่แสดง
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

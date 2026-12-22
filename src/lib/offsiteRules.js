@@ -2,6 +2,7 @@
  * Off-site work (ทำงานนอกสถานที่) — pure rules shared by the request form
  * (browser) and lib/offsite.js (server). No server imports.
  */
+import { readPeriod } from "./period.js";
 
 export const OFFSITE_STATUSES = ["draft", "inviting", "members_ready", "in_approval", "returned", "approved", "cancelled"];
 export const MEMBER_STATUSES = ["invited", "accepted", "declined"];
@@ -481,3 +482,46 @@ export const amendNeedsResign = (diff) => !!diff && (diff.memberSetChanged || !!
 
 /** C4: "เหตุผลการแก้ไข" is required when members change, optional otherwise. */
 export const amendReasonRequired = (diff) => amendNeedsResign(diff);
+
+/* ── คำขอทำงานนอกสถานที่ทั้งหมด (round 55) ─────────────────────── */
+
+/** สถานะ options of the HR list: every status but draft (drafts are never listed). */
+export const ALL_LIST_STATUSES = OFFSITE_STATUSES.filter((s) => s !== "draft");
+
+/**
+ * Filters of the HR list from the URL (or an object) — the page, the API and
+ * the export all read them with this: { status, department, q, page, period }.
+ * period: lib/period.js, matched against workDate; default ทั้งหมด (what the
+ * page showed before round 55).
+ */
+export function readOffsiteAllFilters(params) {
+  const get = (k) => String((typeof params?.get === "function" ? params.get(k) : params?.[k]) ?? "").trim();
+  return {
+    status: ALL_LIST_STATUSES.includes(get("status")) ? get("status") : "",
+    department: get("department").slice(0, 200),
+    q: get("q").slice(0, 200),
+    page: Math.max(1, Number.parseInt(get("page"), 10) || 1),
+    period: readPeriod(params, { defaultType: "all" }),
+  };
+}
+
+/** The non-period filters as URL params (only what is set). */
+export function offsiteAllParams(f) {
+  const out = {};
+  for (const k of ["status", "department", "q"]) if (f[k]) out[k] = f[k];
+  return out;
+}
+
+/** ขั้นปัจจุบัน of a list row ({ status, progress }). */
+export function currentStepText(it) {
+  if (it.status === "cancelled") return "—";
+  if (it.status === "approved") return "อนุมัติแล้ว";
+  return PROGRESS_STEPS[it.progress?.position ?? 0];
+}
+
+/** การเบิกเบี้ยเลี้ยง as text ("เบี้ยเลี้ยง 500 บาท/ท่าน", "ไม่เบิกเบี้ยเลี้ยง"), "-" before HR chose. */
+export function allowanceText(hr) {
+  const label = ALLOWANCE_OPTION_LABELS[hr?.allowanceOption];
+  if (!label) return "-";
+  return label.replace("…", hr.amountPerPerson != null ? String(hr.amountPerPerson) : "-");
+}

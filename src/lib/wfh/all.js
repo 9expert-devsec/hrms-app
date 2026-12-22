@@ -23,12 +23,12 @@ const NO_DEPT_LABEL = "ไม่ระบุแผนก";
 const str = (v) => (v == null ? "" : String(v));
 const bangkokToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 
-async function departmentList() {
+export async function departmentList() {
   return (await Department.find({}).select("_id code name sortOrder").lean()).sort(compareDepartments);
 }
 
-/** The people behind a set of requests: name, code, department, photo, search text. */
-async function peopleOf(docs, departments) {
+/** The people behind a set of requests: name, code, nickname, department, photo, search text (also การลาทั้งหมด, round 55). */
+export async function peopleOf(docs, departments) {
   const ids = [...new Set(docs.map((d) => str(d.employeeId)))];
   const emps = ids.length ? await Employee.find({ _id: { $in: ids } }).select(`_id empId empAutoId nickName department departmentId photoUrl photoCrop ${EMPLOYEE_NAME_FIELDS}`).lean() : [];
   const byId = new Map(departments.map((d) => [str(d._id), d]));
@@ -42,6 +42,7 @@ async function peopleOf(docs, departments) {
           id: str(e._id),
           code: employeeCodeOf(e),
           name: employeeFullNameTh(e) || employeeDisplayName(e) || "-",
+          nickName: e.nickName || "",
           sortName: [e.firstNameTh, e.lastNameTh].filter(Boolean).join(" ") || employeeDisplayName(e) || "",
           deptKey: dept ? str(dept._id) : NO_DEPT,
           deptName: dept ? dept.name || dept.code : NO_DEPT_LABEL,
@@ -54,7 +55,7 @@ async function peopleOf(docs, departments) {
   );
 }
 
-const MISSING = { id: "", code: "", name: "(ไม่พบข้อมูลพนักงาน)", sortName: "", deptKey: NO_DEPT, deptName: NO_DEPT_LABEL, photoUrl: null, photoCrop: null, search: "" };
+export const MISSING_PERSON = { id: "", code: "", name: "(ไม่พบข้อมูลพนักงาน)", nickName: "", sortName: "", deptKey: NO_DEPT, deptName: NO_DEPT_LABEL, photoUrl: null, photoCrop: null, search: "" };
 
 /** Requests of a date-range query, joined with their people and filtered by q / dept, sorted. */
 async function joined(query, f, departments) {
@@ -62,7 +63,7 @@ async function joined(query, f, departments) {
   const people = await peopleOf(docs, departments);
   const needle = f.q.toLowerCase().replace(/\s+/g, "");
   return docs
-    .map((doc) => ({ doc, emp: people.get(str(doc.employeeId)) || MISSING }))
+    .map((doc) => ({ doc, emp: people.get(str(doc.employeeId)) || MISSING_PERSON }))
     .filter(({ emp }) => (!f.dept || emp.deptKey === f.dept) && (!needle || emp.search.includes(needle)))
     .sort((a, b) => b.doc.startDate - a.doc.startDate || a.emp.sortName.localeCompare(b.emp.sortName, "th") || a.doc.createdAt - b.doc.createdAt);
 }

@@ -66,6 +66,7 @@ export const SEED_ROLES = [
       "offsite_hr",
       "ot_all",
       "wfh_all",
+      "leave_all",
     ],
     isSystem: true,
     isSuperadmin: false,
