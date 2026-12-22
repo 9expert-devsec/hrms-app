@@ -13,6 +13,10 @@
  * details; Esc or a click outside closes it, it stays inside the viewport
  * and focus moves into it. Phones / tablets: a list of the days that have a
  * holiday or a leave, with the same chips.
+ *
+ * Round 57: leaves whose document the viewer may not open arrive LIMITED from
+ * the server (no type, status or figures): a grey "<ชื่อเล่น> ลา" chip and a
+ * popover with only the name, department, dates and part of the day.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -28,6 +32,7 @@ import {
   CATEGORY_COLORS,
   HOLIDAY_COLORS,
   LEGEND,
+  LIMITED_COLORS,
   MAX_CHIPS_PER_DAY,
   chipsByDay,
   monthGrid,
@@ -64,9 +69,10 @@ function datesText(l) {
 /** One leave chip: nickname + type on the left (the type truncates first), the mark and figure on the right. */
 function Chip({ chip, onOpen, wide = false }) {
   const l = chip.leave;
-  const c = CATEGORY_COLORS[l.formCategory] || CATEGORY_COLORS.other;
+  const c = l.limited ? LIMITED_COLORS : CATEGORY_COLORS[l.formCategory] || CATEGORY_COLORS.other;
   const mark = partialMark(l);
-  const label = `${l.nickName} ${l.typeName}${chip.figure ? ` ใช้สิทธิ์ ${chip.figure}` : ""} — ${l.name}`;
+  const typeText = l.limited ? "ลา" : l.typeName;
+  const label = l.limited ? `${l.nickName} ลา` : `${l.nickName} ${l.typeName}${chip.figure ? ` ใช้สิทธิ์ ${chip.figure}` : ""} — ${l.name}`;
   return (
     <button
       type="button"
@@ -78,14 +84,15 @@ function Chip({ chip, onOpen, wide = false }) {
       style={{ background: c.bg, borderColor: c.border, color: c.text }}
       data-testid="cal-chip"
       data-date={chip.date}
-      data-leave={l._id}
+      data-leave={l.key}
+      data-limited={l.limited ? "1" : "0"}
     >
       <span className="flex min-w-0 flex-1 items-baseline gap-1 overflow-hidden whitespace-nowrap">
         <span className="shrink-0 font-semibold" data-testid="cal-chip-nick">
           {l.nickName}
         </span>
         <span className="min-w-0 truncate" data-testid="cal-chip-type">
-          {l.typeName}
+          {typeText}
         </span>
       </span>
       {mark && <span className="hidden shrink-0 text-[10px] font-semibold opacity-90 xl:inline" data-testid="cal-chip-mark">{mark}</span>}
@@ -167,11 +174,8 @@ function Popover({ anchor, opener, onClose, title, children, testid }) {
   );
 }
 
-function LeaveDetail({ l }) {
-  const c = CATEGORY_COLORS[l.formCategory] || CATEGORY_COLORS.other;
-  const st = STATUS_CHIPS[l.status] || { label: l.status };
-  const amount = l.unit === "half_day" ? `${formatUsageDays(l.days)} วัน (ครึ่งวัน${l.halfDayPeriod === "afternoon" ? "บ่าย" : "เช้า"})` : l.unit === "hourly" ? `${formatUsageDays(l.days)} วัน (${l.startTime}–${l.endTime})` : `${formatUsageDays(l.days)} วัน`;
-  const Row = ({ k, v }) => (
+function DetailRow({ k, v }) {
+  return (
     <div className="flex justify-between gap-4 border-b py-2.5 text-[14px]" style={{ borderColor: LINE }}>
       <span style={{ color: SLATE }}>{k}</span>
       <span className="text-right font-semibold" style={{ color: NAVY }}>
@@ -179,6 +183,33 @@ function LeaveDetail({ l }) {
       </span>
     </div>
   );
+}
+
+/** Popover body of a LIMITED leave: name, department, "ลา", dates and the part of the day — nothing more. */
+function LimitedDetail({ l }) {
+  const part = l.unit === "half_day" ? `ครึ่งวัน${l.halfDayPeriod === "afternoon" ? "บ่าย" : "เช้า"}` : l.unit === "hourly" && l.startTime ? `${l.startTime}–${l.endTime}` : "";
+  return (
+    <div data-testid="cal-detail" data-limited="1">
+      <p className="-mt-2 mb-2 text-[13px]" style={{ color: SLATE }}>
+        {l.name} · {l.deptName}
+      </p>
+      <span className="inline-flex rounded-full border px-2.5 py-0.5 text-[12px] font-semibold" style={{ background: LIMITED_COLORS.bg, borderColor: LIMITED_COLORS.border, color: LIMITED_COLORS.text }}>
+        ลา
+      </span>
+      <div className="mt-2">
+        <DetailRow k="วันที่" v={thaiDateRange(l.startDate, l.endDate)} />
+        {part && <DetailRow k={l.unit === "hourly" ? "เวลา" : "ช่วงเวลา"} v={part} />}
+      </div>
+    </div>
+  );
+}
+
+function LeaveDetail({ l }) {
+  if (l.limited) return <LimitedDetail l={l} />;
+  const c = CATEGORY_COLORS[l.formCategory] || CATEGORY_COLORS.other;
+  const st = STATUS_CHIPS[l.status] || { label: l.status };
+  const amount = l.unit === "half_day" ? `${formatUsageDays(l.days)} วัน (ครึ่งวัน${l.halfDayPeriod === "afternoon" ? "บ่าย" : "เช้า"})` : l.unit === "hourly" ? `${formatUsageDays(l.days)} วัน (${l.startTime}–${l.endTime})` : `${formatUsageDays(l.days)} วัน`;
+  const Row = DetailRow;
   const pct = l.quotaDays ? Math.min(100, Math.round((l.usedDays / l.quotaDays) * 100)) : 0;
   return (
     <div data-testid="cal-detail">
@@ -272,6 +303,7 @@ export default function LeaveCalendar() {
   const weeks = useMemo(() => monthGrid(f.year, f.month), [f.year, f.month]);
   const chips = useMemo(() => (ready ? chipsByDay(data.leaves, f) : new Map()), [ready, data, f]);
   const holidays = useMemo(() => new Map((ready ? data.holidays : []).map((h) => [h.date, h.name])), [ready, data]);
+  const hasLimited = ready && data.leaves.some((l) => l.limited);
   const closePop = useCallback(() => setPop(null), []);
   const openChip = (chip, el) => setPop({ kind: "leave", chip, anchor: el.getBoundingClientRect(), opener: el });
   const openDay = (date, el) => setPop({ kind: "day", date, anchor: el.getBoundingClientRect(), opener: el });
@@ -346,6 +378,12 @@ export default function LeaveCalendar() {
               {label}
             </span>
           ))}
+          {hasLimited && (
+            <span className="inline-flex items-center gap-1.5" data-testid="cal-legend-limited">
+              <span aria-hidden className="inline-block h-3.5 w-3.5 rounded border-2" style={{ background: LIMITED_COLORS.bg, borderColor: LIMITED_COLORS.bar }} />
+              ลา (ไม่แสดงประเภท)
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden className="inline-block h-3.5 w-3.5 rounded border-2" style={{ background: HOLIDAY_COLORS.bg, borderColor: "#16A34A" }} />
             วันหยุด
@@ -354,6 +392,12 @@ export default function LeaveCalendar() {
             ตัวเลข = ใช้สิทธิ์ถึงวันที่เท่าไร / สิทธิ์ทั้งปี
           </span>
         </div>
+
+        {hasLimited && f.type && (
+          <p className="text-[13px]" style={{ color: SLATE }} data-testid="cal-type-note">
+            การลาที่ไม่แสดงประเภทจะไม่อยู่ในผลกรองนี้
+          </p>
+        )}
 
         {error && (
           <p role="alert" className="rounded-xl px-3 py-2 text-[13px]" style={{ background: "#FEF2F2", color: "#B91C1C" }}>
@@ -405,7 +449,7 @@ export default function LeaveCalendar() {
                         </div>
                         {hol && <HolidayChip name={hol} />}
                         {shown.map((c) => (
-                          <Chip key={`${c.leave._id}-${c.date}`} chip={c} onOpen={openChip} />
+                          <Chip key={`${c.leave.key}-${c.date}`} chip={c} onOpen={openChip} />
                         ))}
                         {more > 0 && (
                           <button type="button" onClick={(e) => openDay(d.date, e.currentTarget)} aria-haspopup="dialog" className="w-full rounded-md px-1.5 py-0.5 text-left text-[12px] font-semibold hover:bg-[#F5F8FF]" style={{ color: BLUE }} data-testid="cal-more">
@@ -438,7 +482,7 @@ export default function LeaveCalendar() {
                         <div className="space-y-1.5">
                           {hol && <HolidayChip name={hol} />}
                           {(chips.get(d.date) || []).map((c) => (
-                            <Chip key={`${c.leave._id}-${c.date}`} chip={c} onOpen={openChip} wide />
+                            <Chip key={`${c.leave.key}-${c.date}`} chip={c} onOpen={openChip} wide />
                           ))}
                         </div>
                       </li>
@@ -464,7 +508,7 @@ export default function LeaveCalendar() {
         <Popover anchor={pop.anchor} opener={pop.opener} onClose={closePop} title={`ลาวันที่ ${thaiDateShort(pop.date)}`} testid="cal-day-popover">
           <div className="space-y-1.5" data-testid="cal-day-list">
             {(chips.get(pop.date) || []).map((c) => (
-              <Chip key={`${c.leave._id}-${c.date}`} chip={c} wide onOpen={(chip) => setPop({ ...pop, kind: "leave", chip })} />
+              <Chip key={`${c.leave.key}-${c.date}`} chip={c} wide onOpen={(chip) => setPop({ ...pop, kind: "leave", chip })} />
             ))}
           </div>
         </Popover>

@@ -11,7 +11,7 @@ import { canOpenLeaveDocument } from "@/lib/rbac/access";
 import { canViewLeaveDocument } from "@/lib/rbac/scopes";
 import { countedDays } from "@/lib/leave/usage";
 import { loadLeaveUsage } from "@/lib/leave/usageLoad";
-import { categoryOf, monthRange } from "@/lib/leave/calendarRules";
+import { categoryOf, limitedLeave, monthRange } from "@/lib/leave/calendarRules";
 import { departmentList } from "@/lib/wfh/all";
 
 /**
@@ -21,6 +21,11 @@ import { departmentList } from "@/lib/wfh/all";
  * status, and per counted day the used figure of lib/leave/usage.js with the
  * quota. Never the reason, attachments or signatures. Every date is a
  * Bangkok date key. Callers must have called dbConnect().
+ *
+ * Round 57: a viewer gets that FULL detail only for the leaves whose document
+ * they may open (the same batched rule as the "เปิดใบลา" link); every other
+ * leave is sent LIMITED (calendarRules.limitedLeave: who, department, days and
+ * part of the day — no type, status, figures or leave id).
  */
 
 export const CALENDAR_STATUSES = ["approved", "cancel_requested", "hod_approved"];
@@ -76,12 +81,20 @@ export async function leaveCalendar(session, { year, month }) {
     })
   );
 
-  const leaves = docs.map((d) => {
+  const leaves = docs.map((d, i) => {
     const p = people.get(str(d.employeeId)) || { nickName: "-", name: "(ไม่พบข้อมูลพนักงาน)", deptKey: NO_DEPT, deptName: NO_DEPT_LABEL };
     const type = typeById.get(str(d.leaveTypeId));
     const u = usage.get(str(d._id)) || null;
     const hours = Number(d.totalHours);
+    const deptId = p.deptKey === NO_DEPT ? null : p.deptKey;
+    const perDay = u ? u.days.map((x) => ({ date: x.date, used: x.usedDays })) : countedDays(d).map((x) => ({ date: x.date, used: null }));
+    if (!canOpen(d, deptId)) {
+      // Only the allow-listed fields leave the server; the render key is not the leave id.
+      return limitedLeave({ ...p, unit: d.unit || "full_day", halfDayPeriod: d.halfDayPeriod || null, startTime: d.startTime || null, endTime: d.endTime || null, startDate: dateKeyOf(d.startDate), endDate: dateKeyOf(d.endDate), perDay }, `r${i + 1}`);
+    }
     return {
+      key: str(d._id),
+      limited: false,
       _id: str(d._id),
       employeeId: str(d.employeeId),
       nickName: p.nickName,
@@ -103,8 +116,8 @@ export async function leaveCalendar(session, { year, month }) {
       quotaDays: u ? u.quotaDays : null,
       usedDays: u ? u.usedDays : null,
       // Each counted day with its running total (legacy leaves: the days, no figure).
-      perDay: u ? u.days.map((x) => ({ date: x.date, used: x.usedDays })) : countedDays(d).map((x) => ({ date: x.date, used: null })),
-      canOpen: canOpen(d, p.deptKey === NO_DEPT ? null : p.deptKey),
+      perDay,
+      canOpen: true,
     };
   });
 
