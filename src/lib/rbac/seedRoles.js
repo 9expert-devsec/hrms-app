@@ -17,7 +17,7 @@
  *     for roles that never had them in the menu.
  */
 
-/** Self-service keys (12) plus the dashboard — pre-ticked on every role. */
+/** Self-service keys (13; round 53 added self_ot_request) plus the dashboard — pre-ticked on every role. */
 export const SELF = [
   "dashboard",
   "self_profile",
@@ -25,6 +25,7 @@ export const SELF = [
   "self_clock",
   "self_attendance",
   "self_ot",
+  "self_ot_request",
   "self_wfh",
   "self_leave_request",
   "self_leave_history",

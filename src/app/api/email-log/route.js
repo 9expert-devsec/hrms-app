@@ -31,7 +31,8 @@ export async function GET(req) {
         leaveRows = !!emp && (await isLeaveHrSignerEmployee(emp._id));
       }
       // Work from home emails (round 47) go to the same readers as leave ones.
-      if (leaveRows) types.push(/^leave_/, /^wfh_/);
+      // OT request emails (round 53) too.
+      if (leaveRows) types.push(/^leave_/, /^wfh_/, /^ot_/);
       if (!types.length) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       query.type = { $in: types };
     }

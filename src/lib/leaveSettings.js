@@ -9,7 +9,7 @@ import LeaveEntitlement from "@/models/LeaveEntitlement";
 import { sortDepartments, compareDepartments } from "@/lib/departmentOrder";
 import { employeeDisplayName, employeeNameSearchText } from "@/lib/employeeName";
 import { normalizePhotoCrop } from "@/lib/photoCrop";
-import { SETTINGS_DEFAULTS, SYSTEM_LEAVE_TYPES, fiscalYearOf, leaveTypeNameKey } from "@/lib/leaveRules";
+import { SETTINGS_DEFAULTS, SYSTEM_LEAVE_TYPES, fiscalYearOf, leaveTypeNameKey, normalizeApprovers } from "@/lib/leaveRules";
 import { DEFAULT_WEEKLY_DAYS_OFF } from "@/lib/leave/countLeave";
 
 /**
@@ -99,7 +99,7 @@ export async function leaveTypeUsage(typeId) {
 export async function listLeaveEmployees() {
   const [emps, depts] = await Promise.all([
     Employee.find({})
-      .select("firstName lastName titleTh firstNameTh lastNameTh nickName position department departmentId photoUrl photoCrop userId leaveApprover1Id leaveApprover2Id")
+      .select("firstName lastName titleTh firstNameTh lastNameTh nickName position department departmentId photoUrl photoCrop userId leaveApprover1Id leaveApprover2Id otApproverCustom otApprover1Id otApprover2Id")
       .lean(),
     Department.find({}).select("_id code name color sortOrder").lean(),
   ]);
@@ -126,6 +126,10 @@ export async function listLeaveEmployees() {
       _dept: d,
       approver1Id: e.leaveApprover1Id ? String(e.leaveApprover1Id) : null,
       approver2Id: e.leaveApprover2Id ? String(e.leaveApprover2Id) : null,
+      // Round 53: the stored OT pair; the effective one is lib/ot/approvers.js resolveOtApprovers.
+      otCustom: e.otApproverCustom === true,
+      ot1Id: e.otApprover1Id ? String(e.otApprover1Id) : null,
+      ot2Id: e.otApprover2Id ? String(e.otApprover2Id) : null,
     };
   });
   rows.sort((a, b) => {
@@ -145,6 +149,32 @@ export async function listEntitlements(fiscalYear) {
 }
 
 export const currentFiscalYear = (settings, now = new Date()) => fiscalYearOf(now, settings?.fiscalYearStartMonth || 1);
+
+/**
+ * Checks an approver pair for `employeeId` (ตั้งค่าการลา › ผู้อนุมัติการลา and,
+ * round 53, ผู้อนุมัติ OT — the same rules): valid ids, normalised (only 2 →
+ * it becomes 1; the same person twice → 1 only), not the employee
+ * themself, the employee and the chosen people exist. Callers must have
+ * called dbConnect(). → { ok: true, approver1Id, approver2Id } or
+ * { ok: false, status, message, field? }.
+ */
+export async function checkApproverPair(employeeId, body) {
+  if (!mongoose.isValidObjectId(employeeId)) return { ok: false, status: 404, message: "ไม่พบพนักงาน" };
+  if (!body || typeof body !== "object") return { ok: false, status: 400, message: "ข้อมูลไม่ถูกต้อง" };
+  for (const k of ["approver1Id", "approver2Id"]) {
+    const v = body[k];
+    if (v !== null && v !== undefined && v !== "" && (typeof v !== "string" || !mongoose.isValidObjectId(v))) {
+      return { ok: false, status: 400, message: "ผู้อนุมัติไม่ถูกต้อง", field: k };
+    }
+  }
+  const { approver1Id, approver2Id } = normalizeApprovers(body.approver1Id, body.approver2Id);
+  if ([approver1Id, approver2Id].includes(employeeId)) return { ok: false, status: 400, message: "พนักงานเป็นผู้อนุมัติของตัวเองไม่ได้" };
+  if (!(await Employee.exists({ _id: employeeId }))) return { ok: false, status: 404, message: "ไม่พบพนักงาน" };
+  const chosen = [approver1Id, approver2Id].filter(Boolean);
+  const exist = await existingEmployeeIds(chosen);
+  if (chosen.some((id) => !exist.has(id))) return { ok: false, status: 400, message: "ไม่พบผู้อนุมัติที่เลือก" };
+  return { ok: true, approver1Id, approver2Id };
+}
 
 /** Existing Employee ids among `ids` (strings). */
 export async function existingEmployeeIds(ids) {

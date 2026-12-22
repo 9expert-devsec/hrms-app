@@ -21,8 +21,8 @@ import { canAccess } from "@/lib/rbac/access";
 export const INBOX_GROUPS = {
   offsite_invites: { label: "คำเชิญทำงานนอกสถานที่", href: "/dashboard/offsite?tab=invites" },
   offsite_approvals: { label: "คำขอทำงานนอกสถานที่ที่รอคุณอนุมัติ / ยืนยันอีกครั้ง", href: "/dashboard/offsite?tab=approvals" },
-  // Leave and Work from home (round 47: lib/approvalFlow/inbox.js counts both).
-  leave_approvals: { label: "คำขอลา / Work from home ที่รอคุณอนุมัติ", href: "/dashboard/leave/approve" },
+  // Leave, Work from home and (round 53) OT requests — lib/approvalFlow/inbox.js counts all three.
+  leave_approvals: { label: "คำขอลา / Work from home / OT ที่รอคุณอนุมัติ", href: "/dashboard/leave/approve" },
 };
 
 /**

@@ -87,6 +87,13 @@ const EmployeeSchema = new Schema(
     // approves, the other may acknowledge. Approver 2 is never set without 1.
     leaveApprover1Id: { type: Schema.Types.ObjectId, ref: "Employee", default: null, index: true },
     leaveApprover2Id: { type: Schema.Types.ObjectId, ref: "Employee", default: null, index: true },
+
+    // Round 53: who approves this employee's OT requests (ตั้งค่าการลา ›
+    // ผู้อนุมัติ OT; lib/ot/approvers.js). otApproverCustom false → the leave
+    // approvers above, read live; true → this pair (same shape and rules).
+    otApproverCustom: { type: Boolean, default: false },
+    otApprover1Id: { type: Schema.Types.ObjectId, ref: "Employee", default: null },
+    otApprover2Id: { type: Schema.Types.ObjectId, ref: "Employee", default: null },
   },
   { timestamps: true }
 );

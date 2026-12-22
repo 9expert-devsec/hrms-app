@@ -48,6 +48,8 @@ export const HRMS_PAGES = [
       // Round 45: OT is a record (no approval). Own entries only; the old
       // /dashboard/attendance/ot redirects here (next.config.mjs).
       { key: "self_ot", label: "OT ของฉัน", href: "/dashboard/ot", match: "exact" },
+      // Round 53: ask permission to work OT on a weekend / holiday; approval on อนุมัติคำขอ.
+      { key: "self_ot_request", label: "ขอทำ OT", href: "/dashboard/ot/request", match: "prefix" },
       // Round 47: Work from home requests (and /dashboard/wfh/history); approval on อนุมัติคำขอ.
       { key: "self_wfh", label: "Work from home", href: "/dashboard/wfh", match: "prefix" },
       { key: "offsite_self", label: "ทำงานนอกสถานที่", href: "/dashboard/offsite", match: "prefix" },

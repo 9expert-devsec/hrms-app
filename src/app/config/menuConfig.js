@@ -52,6 +52,7 @@ import {
   Mail,
   SlidersHorizontal,
   House,
+  CalendarClock,
 } from "lucide-react";
 
 const link = (key, label, href, icon, pageKey, extra = {}) => ({ key, type: "link", label, href, icon, pageKey, ...extra });
@@ -74,6 +75,7 @@ export const menuConfig = [
       link("leave.balance", "วันลาคงเหลือ", "/dashboard/leave/balance", CalendarDays, "self_leave_balance"),
       link("leave.document", "เอกสารการลา", "/dashboard/leave/document", FileText, "self_leave_document"),
       link("ot.mine", "OT ของฉัน", "/dashboard/ot", Clock, "self_ot", { exact: true }),
+      link("ot.request", "ขอทำ OT", "/dashboard/ot/request", CalendarClock, "self_ot_request"),
       link("wfh.mine", "Work from home", "/dashboard/wfh", House, "self_wfh"),
     ],
   },

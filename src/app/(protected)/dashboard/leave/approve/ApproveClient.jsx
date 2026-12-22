@@ -12,6 +12,9 @@ import { refreshInbox } from "../../../../../components/inbox/InboxProvider";
 import { formatLeaveAmount, leavePeriodText, thaiDateRange, thaiDateShort, thaiDateTime } from "@/lib/leave/format";
 import { STATUS_CHIPS } from "@/lib/leave/flow";
 import { FORM_CATEGORY_LABELS } from "@/lib/leaveRules";
+import { BACKDATED_CHIP, OT_STATUS_CHIPS, timeRangeText } from "@/lib/ot/requestRules";
+import { formatOtHours } from "@/lib/ot/format";
+import { monthLabel } from "@/lib/ot/rules";
 
 const TAB_LABELS = { approve: "รอฉันอนุมัติ", acknowledge: "รอฉันรับทราบ", hr: "รอ HR ตรวจสอบ", cancel: "คำขอยกเลิก", done: "ดำเนินการแล้ว" };
 const ROLE_LABELS = { approver1: "ผู้อนุมัติ (1)", approver2: "ผู้อนุมัติ (2)", acknowledger: "ผู้รับทราบ", hr: "ฝ่ายบุคคล" };
@@ -50,7 +53,19 @@ const KIND_TEXT = {
     cancelled: "คำขอนี้ถูกยกเลิก",
     api: "wfh",
   },
+  // Round 53: OT requests — approval is final at step 1 (no HR, no รับทราบ, no signature).
+  ot: {
+    chip: "OT",
+    submitted: "ส่งคำขอ",
+    ackFormBox: "",
+    reasonOnForm: "",
+    ownHr: "",
+    withdrawn: "ผู้ขอยกเลิกคำขอเมื่อ",
+    cancelled: "คำขอนี้ถูกยกเลิก",
+    api: "ot-requests",
+  },
 };
+const DETAIL_URL = { leave: (id) => `/api/leave/approvals/${id}`, wfh: (id) => `/api/wfh/approvals/${id}`, ot: (id) => `/api/ot-requests/approvals/${id}` };
 const kindText = (k) => KIND_TEXT[k] || KIND_TEXT.leave;
 /** The "already acted" 409 of either kind (the engine's kind.msg.alreadyActed). */
 const ALREADY_ACTED = ["ใบลานี้ถูกดำเนินการไปแล้ว", "คำขอนี้ถูกดำเนินการไปแล้ว"];
@@ -58,6 +73,7 @@ const TYPE_FILTERS = [
   ["all", "ทั้งหมด"],
   ["leave", "ลา"],
   ["wfh", "WFH"],
+  ["ot", "OT"],
 ];
 
 async function callJson(url, init) {
@@ -74,7 +90,7 @@ export default function ApproveClient({ initialTab, initialId, initialKind = "le
   const router = useRouter();
   const searchParams = useSearchParams();
   // The type filter lives in the URL only (read here, written with router.replace).
-  const typeFilter = ["leave", "wfh"].includes(searchParams.get("type")) ? searchParams.get("type") : "all";
+  const typeFilter = ["leave", "wfh", "ot"].includes(searchParams.get("type")) ? searchParams.get("type") : "all";
   const [meta, setMeta] = useState(null); // { tabs, counts, isSigner, noSigner, linked }
   const [tab, setTab] = useState(initialTab || null);
   const [items, setItems] = useState([]);
@@ -94,7 +110,7 @@ export default function ApproveClient({ initialTab, initialId, initialKind = "le
       const q = new URLSearchParams();
       if (t) q.set("tab", t);
       if (id) q.set("id", id);
-      if (id && kind === "wfh") q.set("kind", "wfh");
+      if (id && kind && kind !== "leave") q.set("kind", kind);
       const type = new URLSearchParams(window.location.search).get("type");
       if (type) q.set("type", type);
       router.replace(`/dashboard/leave/approve${q.toString() ? `?${q}` : ""}`, { scroll: false });
@@ -138,7 +154,7 @@ export default function ApproveClient({ initialTab, initialId, initialKind = "le
       return;
     }
     setDetailState("loading");
-    const { ok, json } = await callJson(kind === "wfh" ? `/api/wfh/approvals/${id}` : `/api/leave/approvals/${id}`);
+    const { ok, json } = await callJson((DETAIL_URL[kind] || DETAIL_URL.leave)(id));
     if (!ok) {
       setDetail(null);
       setDetailState("error");
@@ -280,9 +296,13 @@ export default function ApproveClient({ initialTab, initialId, initialKind = "le
                 ไม่มีคำขอที่รอคุณ
               </p>
             ) : (
-              shown.map((i) => (
-                <LeaveCard key={`${i.kind}-${i._id}`} item={i} hoursPerDay={hoursPerDay} selected={i._id === selectedId} onSelect={() => select(i)} />
-              ))
+              shown.map((i) =>
+                i.kind === "ot" ? (
+                  <OtCard key={`${i.kind}-${i._id}`} item={i} selected={i._id === selectedId} onSelect={() => select(i)} />
+                ) : (
+                  <LeaveCard key={`${i.kind}-${i._id}`} item={i} hoursPerDay={hoursPerDay} selected={i._id === selectedId} onSelect={() => select(i)} />
+                )
+              )
             )}
           </div>
         </section>
@@ -306,6 +326,8 @@ export default function ApproveClient({ initialTab, initialId, initialKind = "le
             </div>
           ) : detailState === "error" ? (
             <p className="p-6 text-[14px]" style={{ ...CARD, color: RED }}>ไม่พบคำขอ หรือคุณไม่มีสิทธิ์ดูคำขอนี้</p>
+          ) : detail?.kind === "ot" ? (
+            <OtDetail key={`ot-${detail.leave._id}-${detail.leave.status}-${detail.leave.revision}`} d={detail} onDone={afterAction} />
           ) : detail ? (
             <LeaveDetail key={`${detail.leave.kind}-${detail.leave._id}-${detail.leave.status}-${detail.leave.revision}`} d={detail} onDone={afterAction} />
           ) : (
@@ -356,11 +378,12 @@ const RoleChip = ({ role }) => (
     {ROLE_LABELS[role] || role}
   </span>
 );
-/** "ลา" / "WFH" — the request's kind (round 47). */
+/** "ลา" / "WFH" / "OT" — the request's kind (round 47; OT round 53). */
+const KIND_CHIP_STYLE = { wfh: { background: "#DCFCE7", color: "#166534" }, ot: { background: "#ECFCCB", color: "#3F6212" } };
 const KindChip = ({ kind }) => (
   <span
     className="rounded-md px-2 py-0.5 text-[12px] font-bold"
-    style={kind === "wfh" ? { background: "#DCFCE7", color: "#166534" } : { background: "#EEF2F7", color: "#334155" }}
+    style={KIND_CHIP_STYLE[kind] || { background: "#EEF2F7", color: "#334155" }}
     data-testid="kind-chip"
     data-kind={kind || "leave"}
   >
@@ -378,6 +401,48 @@ function StatusChip({ status, testid = "detail-status" }) {
     </span>
   );
 }
+
+/** OT request card (round 53): day · time · hours, ขอย้อนหลัง, and "ขอใหม่แทน …" after a day change. */
+function OtCard({ item, selected, onSelect }) {
+  const when = item.revision > 1 ? `ส่งใหม่หลังแก้ไข · ${thaiDateTime(item.submittedAt)}` : `ส่งเมื่อ ${thaiDateTime(item.submittedAt)}`;
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-current={selected || undefined}
+      data-testid={`approve-card-${item._id}`}
+      className={`block w-full rounded-[16px] p-4 text-left transition-colors ${FOCUS}`}
+      style={{ background: selected ? "#F0F6FF" : "#fff", border: `${selected ? 2 : 1}px solid ${selected ? BLUE : LINE}`, margin: selected ? 0 : "1px 0" }}
+    >
+      <div className="flex items-start gap-3">
+        <PersonAvatar src={item.employee.photoUrl} crop={item.employee.photoCrop} name={item.employee.name} size={40} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <p className="truncate text-[15px] font-bold" style={{ color: NAVY }}>{item.employee.name}</p>
+            {item.myRole && <RoleChip role={item.myRole} />}
+          </div>
+          <p className="truncate text-[13px]" style={{ color: SLATE }}>{item.employee.department || "-"}</p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px]" style={{ color: NAVY }}>
+        <KindChip kind="ot" />
+        {item.backdated && <BackdatedChip />}
+        <span className="font-semibold">{thaiDateShort(item.date)}</span>
+        <span style={{ color: SLATE }}>· {timeRangeText(item)} · {formatOtHours(item.hours)}</span>
+      </div>
+      <p className="mt-2 text-[12px]" style={{ color: MUTED }}>
+        {item.replacesDate ? `ขอใหม่แทน ${thaiDateShort(item.replacesDate)} · ` : ""}
+        {when}
+      </p>
+    </button>
+  );
+}
+
+const BackdatedChip = () => (
+  <span className="rounded-full px-2 py-0.5 text-[12px] font-semibold" style={{ background: BACKDATED_CHIP.bg, color: BACKDATED_CHIP.color }} data-testid="backdated-chip">
+    {BACKDATED_CHIP.label}
+  </span>
+);
 
 /* ── detail ─────────────────────────────────────────────────── */
 
@@ -932,6 +997,155 @@ function DecisionSummary({ d }) {
           ยังไม่ได้ตั้งผู้ลงนามฝ่ายบุคคล — ตั้งได้ที่ ตั้งค่าการลา
         </p>
       )}
+      <ul className="mt-3 space-y-1.5 text-[14px]">
+        {lines.map((x, i) => (
+          <li key={i} style={{ color: x.color || NAVY }}>{x.text}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/* ── OT request detail (round 53) ───────────────────────────── */
+
+function OtStatusChip({ status }) {
+  const c = OT_STATUS_CHIPS[status] || { label: status, bg: "#EEF2F7", color: "#475569" };
+  return (
+    <span className="shrink-0 rounded-full px-2.5 py-1 text-[12px] font-semibold" style={{ background: c.bg, color: c.color }} data-testid="detail-status" data-status={status}>
+      {c.label}
+    </span>
+  );
+}
+
+/** One OT request: day, day type, time, work, OT approved that month, the day it replaces; ไม่อนุมัติ / อนุมัติ OT. */
+function OtDetail({ d, onDone }) {
+  const l = d.leave;
+  const m = d.monthApproved;
+  const rows = [
+    ["วันที่จะทำ", thaiDateShort(l.date)],
+    ["ประเภทวัน", l.dayReason || "-"],
+    ["เวลา", `${timeRangeText(l)} (${formatOtHours(l.hours)})`],
+    ["งานที่จะทำ", l.work || "-"],
+    [`OT ที่อนุมัติแล้ว · ${monthLabel(m.month)}`, `${formatOtHours(m.hours)} · ${m.count} คำขอ`],
+  ];
+  return (
+    <article className="p-5 md:p-6" style={CARD} data-testid="approve-detail" data-kind="ot">
+      <header className="flex items-start gap-3">
+        <PersonAvatar src={l.employee.photoUrl} crop={l.employee.photoCrop} name={l.employee.name} size={48} />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[18px] font-bold leading-snug" style={{ color: NAVY }}>คำขอทำ OT · {l.employee.name}</h2>
+          <p className="text-[13px]" style={{ color: SLATE }}>
+            {[l.employee.position, l.employee.department, l.employee.code ? `รหัส ${l.employee.code}` : ""].filter(Boolean).join(" · ") || "-"}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <OtStatusChip status={l.status} />
+          {l.backdated && <BackdatedChip />}
+        </div>
+      </header>
+
+      <dl className="mt-5 overflow-hidden rounded-2xl" style={{ border: `1px solid ${LINE}` }} data-testid="detail-info">
+        {rows.map(([k, v], i) => (
+          <div key={k} className="grid gap-1 px-4 py-3 sm:grid-cols-[190px_minmax(0,1fr)] sm:gap-4" style={{ background: i % 2 === 0 ? "#F8FAFD" : "#fff" }}>
+            <dt className="text-[13px]" style={{ color: SLATE }}>{k}</dt>
+            <dd className="whitespace-pre-line break-words text-[14px] font-semibold" style={{ color: NAVY }}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {l.replaces && (
+        <div className="mt-4 rounded-xl px-4 py-3 text-[13px]" style={{ background: "#FFFBEB", color: "#92400E" }} data-testid="ot-replaces-note">
+          <p className="font-bold">
+            คำขอนี้ใช้แทน {thaiDateShort(l.replaces.date)} ({timeRangeText(l.replaces)}) ซึ่งยกเลิกแล้ว
+          </p>
+          {l.changeReason && <p className="mt-0.5">เหตุผล: {l.changeReason}</p>}
+        </div>
+      )}
+
+      {d.actions.step1 ? <OtDecidePanel d={d} onDone={onDone} /> : <OtSummary d={d} />}
+    </article>
+  );
+}
+
+function OtDecidePanel({ d, onDone }) {
+  const l = d.leave;
+  const [note, setNote] = useState("");
+  const [noteErr, setNoteErr] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const run = async (decision) => {
+    if (decision === "returned" && !note.trim()) {
+      setNoteErr(true);
+      setError("กรุณาระบุเหตุผลที่ไม่อนุมัติ");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    const { ok, json } = await callJson(`/api/ot-requests/${l._id}/decide`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision, note, revision: l.revision }),
+    });
+    if (!ok) {
+      setBusy(false);
+      setError(json.message || "เกิดข้อผิดพลาด กรุณาลองใหม่");
+      if (ALREADY_ACTED.includes(json.message)) setTimeout(onDone, 1200);
+      return;
+    }
+    await onDone();
+  };
+  return (
+    <section className="mt-5" data-testid="panel-ot-decide">
+      <label htmlFor="ot-decide-note" className="text-[14px] font-semibold" style={{ color: NAVY }}>
+        หมายเหตุถึงผู้ขอ (ต้องกรอกเมื่อไม่อนุมัติ)
+      </label>
+      <textarea
+        id="ot-decide-note"
+        value={note}
+        onChange={(e) => {
+          setNote(e.target.value);
+          if (e.target.value.trim()) setNoteErr(false);
+        }}
+        rows={3}
+        maxLength={1000}
+        aria-invalid={noteErr || undefined}
+        className={`${TEXTAREA} mt-2`}
+        style={{ borderColor: noteErr ? "#F87171" : LINE }}
+        data-testid="ot-decide-note"
+      />
+      <ErrorLine text={error} />
+      <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <p className="flex items-start gap-1.5 text-[12px]" style={{ color: SLATE }}>
+          <Info size={14} className="mt-0.5 shrink-0" aria-hidden /> ผู้อนุมัติคนแรกที่ดำเนินการเป็นผู้ตัดสิน · อนุมัติแล้วถือเป็นที่สิ้นสุด ไม่มีขั้นฝ่ายบุคคล
+        </p>
+        <div className="flex flex-wrap justify-end gap-2 md:shrink-0">
+          <button type="button" className={BTN_REJECT} onClick={() => run("returned")} disabled={busy} data-testid="ot-reject">
+            <X size={16} /> ไม่อนุมัติ
+          </button>
+          <button type="button" className={BTN_PRIMARY} onClick={() => run("approved")} disabled={busy} data-testid="ot-approve">
+            {busy ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} อนุมัติ OT
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function OtSummary({ d }) {
+  const l = d.leave;
+  const lines = [];
+  if (l.autoApproved) lines.push({ text: "อนุมัติอัตโนมัติ (ไม่มีผู้อนุมัติ)", color: GREEN });
+  else if (l.step1?.decision === "approved") lines.push({ text: `ผู้อนุมัติ (${roleNo(l.step1.role)}) ${l.step1.name} อนุมัติเมื่อ ${thaiDateTime(l.step1.at)}`, color: GREEN });
+  if (l.status === "returned" && l.returnInfo) lines.push({ text: `${l.returnInfo.byName} ไม่อนุมัติเมื่อ ${thaiDateTime(l.returnInfo.at)} — เหตุผล: ${l.returnInfo.reason}`, color: RED });
+  if (l.status === "pending_approval") lines.push({ text: `รอผู้อนุมัติ: ${l.approvers.map((x) => x.name).join(" / ") || "-"}` });
+  if (l.status === "cancelled") {
+    if (l.replacedBy) lines.push({ text: "ผู้ขอเปลี่ยนวัน — คำขอนี้ถูกยกเลิกและส่งคำขอใหม่แทน" });
+    else if (l.cancelledAt) lines.push({ text: `ผู้ขอยกเลิกหลังอนุมัติเมื่อ ${thaiDateTime(l.cancelledAt)}` });
+    else lines.push({ text: l.withdrawnAt ? `${kindText("ot").withdrawn} ${thaiDateTime(l.withdrawnAt)}` : kindText("ot").cancelled });
+  }
+  return (
+    <section className={PANEL} style={PANEL_BG} data-testid="panel-summary">
+      <h3 className="text-[15px] font-bold" style={{ color: NAVY }}>สรุปการดำเนินการ</h3>
       <ul className="mt-3 space-y-1.5 text-[14px]">
         {lines.map((x, i) => (
           <li key={i} style={{ color: x.color || NAVY }}>{x.text}</li>

@@ -74,8 +74,10 @@ const person = (e) => ({ _id: String(e._id), name: nameOf(e), position: (e.posit
  *   missing — approvers are set but none of them exists any more → blocked
  * approvers: [{ _id, name, ... }] (existing ones, approver 1 first).
  */
-export async function approvalPathOf(emp) {
-  const { approver1Id, approver2Id } = normalizeApprovers(emp.leaveApprover1Id, emp.leaveApprover2Id);
+export async function approvalPathOf(emp, pair = null) {
+  // Round 53: `pair` ({ approver1Id, approver2Id }) — another approver pair
+  // (OT: lib/ot/approvers.js); default: the employee's leave approvers.
+  const { approver1Id, approver2Id } = pair ? normalizeApprovers(pair.approver1Id, pair.approver2Id) : normalizeApprovers(emp.leaveApprover1Id, emp.leaveApprover2Id);
   const ids = [approver1Id, approver2Id].filter(Boolean);
   if (!ids.length) return { mode: "auto", approvers: [] };
   const found = await Employee.find({ _id: { $in: ids } }).select(PERSON_FIELDS).lean();

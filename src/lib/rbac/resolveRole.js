@@ -4,6 +4,7 @@ import Department from "@/models/Department";
 import Employee from "@/models/Employee";
 import LeaveSettings from "@/models/LeaveSettings";
 import { SEED_ROLES, FALLBACK_ROLE_KEY } from "@/lib/rbac/seedRoles";
+import { approvedByFilter } from "@/lib/ot/approvers";
 
 /**
  * Server-only role lookups. Callers must have called dbConnect() first.
@@ -65,7 +66,8 @@ export async function getHeadOfDepartmentIds(employeeId) {
 export async function isLeaveApproverEmployee(employeeId) {
   if (!employeeId) return false;
   const [mapped, signer] = await Promise.all([
-    Employee.exists({ $or: [{ leaveApprover1Id: employeeId }, { leaveApprover2Id: employeeId }] }),
+    // Round 53: an OT-only approver (custom OT pair) reaches อนุมัติคำขอ too.
+    Employee.exists(approvedByFilter(employeeId)),
     isLeaveHrSignerEmployee(employeeId),
   ]);
   return !!(mapped || signer);

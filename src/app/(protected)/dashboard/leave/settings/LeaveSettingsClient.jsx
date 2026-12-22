@@ -12,18 +12,20 @@ import HolidaysTab from "./ui/HolidaysTab";
 const TABS = [
   { key: "general", label: "ทั่วไป" },
   { key: "types", label: "ประเภทการลา" },
-  { key: "approvers", label: "ผู้อนุมัติ" },
+  { key: "approvers", label: "ผู้อนุมัติการลา" },
+  // Round 53: who approves OT requests (defaults to the leave approvers).
+  { key: "ot-approvers", label: "ผู้อนุมัติ OT" },
   { key: "quota", label: "โควตาวันลา" },
   { key: "holidays", label: "วันหยุด" },
 ];
 
-/** ตั้งค่าการลา — five tabs; ?tab= keeps the open tab across reloads. */
+/** ตั้งค่าการลา — six tabs; ?tab= keeps the open tab across reloads. */
 export default function LeaveSettingsClient(props) {
   const [tab, setTab] = useState(() => (TABS.some((t) => t.key === props.initialTab) ? props.initialTab : "general"));
   const [settings, setSettings] = useState(props.settings);
   const [types, setTypes] = useState(props.types);
   const [employees, setEmployees] = useState(props.employees);
-  // Shared by ผู้อนุมัติ and โควตาวันลา (same rows, same filters).
+  // Shared by ผู้อนุมัติการลา, ผู้อนุมัติ OT and โควตาวันลา (same rows, same filters).
   const [filter, setFilter] = useState({ q: "", dept: "" });
   const [toast, setToast] = useState(null);
 
@@ -74,6 +76,7 @@ export default function LeaveSettingsClient(props) {
         {tab === "general" && <GeneralTab settings={settings} onSaved={setSettings} {...shared} />}
         {tab === "types" && <TypesTab types={types} setTypes={setTypes} notify={notify} />}
         {tab === "approvers" && <ApproversTab setEmployees={setEmployees} {...shared} />}
+        {tab === "ot-approvers" && <ApproversTab variant="ot" setEmployees={setEmployees} {...shared} />}
         {tab === "quota" && (
           <QuotaTab
             types={types}

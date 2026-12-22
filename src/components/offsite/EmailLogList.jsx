@@ -24,9 +24,18 @@ const TYPE_LABELS = {
   leave_cancel_approved: "ใบลา · อนุมัติการยกเลิก",
   leave_cancel_fyi: "ใบลา · แจ้งการยกเลิก",
   leave_cancel_rejected: "ใบลา · ปฏิเสธการยกเลิก",
+  ot_approval_pending: "ขอทำ OT · รออนุมัติ",
+  ot_approved: "ขอทำ OT · อนุมัติแล้ว",
+  ot_returned: "ขอทำ OT · ไม่อนุมัติ",
+  ot_cancelled: "ขอทำ OT · ยกเลิก",
 };
 /** Where a row's request opens: the leave document or the off-site request. */
-const requestHref = (r) => (String(r.type || "").startsWith("leave_") ? `/dashboard/leave/document?id=${r.requestId}` : `/dashboard/offsite/${r.requestId}`);
+const requestHref = (r) => {
+  const t = String(r.type || "");
+  if (t.startsWith("leave_")) return `/dashboard/leave/document?id=${r.requestId}`;
+  if (t.startsWith("ot_")) return `/dashboard/leave/approve?tab=done&kind=ot&id=${r.requestId}`;
+  return `/dashboard/offsite/${r.requestId}`;
+};
 const STATUS_TONE = { sent: "green", failed: "red", skipped: "grey" };
 
 /** บันทึกการส่งอีเมล — read-only, latest 200 rows. */

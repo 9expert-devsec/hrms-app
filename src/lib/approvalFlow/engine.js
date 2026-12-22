@@ -21,7 +21,13 @@ import { WITHDRAWABLE_STATUSES } from "@/lib/leave/flow";
  *     msg: { notFound, alreadyActed, notApprover, ownStep1, noAckTask,
  *            ackClosed, hrOwn, withdrawOnly },   kind wording ("ใบลา" / "คำขอ")
  *     notify(doc, event, session), the kind's emails
- *     hrApprovedExtra?(doc) }      extra $set on HR approval (leave: hrStats)
+ *     hrApprovedExtra?(doc),       extra $set on HR approval (leave: hrStats)
+ *     finalAtStep1?: true,         round 53 (OT requests): the step-1 approval is
+ *                                  FINAL → `approved` (event "approved"); no HR
+ *                                  step, no รับทราบ task. Also the auto path of
+ *                                  submissionState (no approver → approved).
+ *     signature?: false }          round 53: no signature at step 1
+ * Leave and WFH set neither option: their behaviour is unchanged.
  *
  *   pending_approval ─ approver (1) or (2), the FIRST to act decides ─┐
  *        approve → pending_hr; the other approver gets a รับทราบ task │
@@ -134,14 +140,18 @@ export async function decideStep1(kind, session, id, body = {}) {
   if (!decision) throw new LeaveError("คำสั่งไม่ถูกต้อง", 400);
   if (doc.status !== "pending_approval") throw new LeaveError(kind.msg.alreadyActed, 409);
   const note = cleanNote(body.note, { required: decision === "returned" });
-  const signature = await actorSignature(emp._id, body.signature);
+  const signature = kind.signature === false ? "" : await actorSignature(emp._id, body.signature);
 
   const at = new Date();
   const actor = { employeeId: emp._id, userId: oid(session.user.id), name: nameOf(emp), signature, note, at };
   const rev = doc.revision || 1;
   let set;
   let entry;
-  if (decision === "approved") {
+  if (decision === "approved" && kind.finalAtStep1) {
+    // Round 53 (OT requests): the first approver's approval is final.
+    set = { status: "approved", step1: { ...actor, role, decision }, step1Ack: null };
+    entry = { action: "approved_step1", byUserId: actor.userId, at, note, revision: rev, step: 1 };
+  } else if (decision === "approved") {
     // The other approver acknowledges — none when there is only one person.
     const otherId = role === "approver1" ? doc.approver2Id : doc.approver1Id;
     const other = otherId && str(otherId) !== empId ? await Employee.findById(otherId).select(EMPLOYEE_NAME_FIELDS).lean() : null;
@@ -160,7 +170,8 @@ export async function decideStep1(kind, session, id, body = {}) {
     entry = { action: "returned", byUserId: actor.userId, at, note, revision: rev, step: 1 };
   }
   const next = await applyOnce(kind, doc, { status: "pending_approval" }, { $set: set, $push: { history: entry } }, revisionOf(body));
-  await kind.notify(next, decision === "approved" ? "step1_approved" : "returned", session);
+  const event = decision === "returned" ? "returned" : kind.finalAtStep1 ? "approved" : "step1_approved";
+  await kind.notify(next, event, session);
   return next.toObject();
 }
 
@@ -217,13 +228,16 @@ export async function decideHr(kind, session, id, body = {}) {
 
 /* ── requester actions ──────────────────────────────────────── */
 
-/** Status, step 1 and history entries for a (re)submission. Auto-approve: step 1 recorded as done. */
-export function submissionState(action, userId, auto, revision) {
+/**
+ * Status, step 1 and history entries for a (re)submission. Auto-approve: step 1
+ * recorded as done → pending_hr, or `approved` for a kind with finalAtStep1 (round 53).
+ */
+export function submissionState(action, userId, auto, revision, { finalAtStep1 = false } = {}) {
   const at = new Date();
   const history = [{ action, byUserId: userId, at, note: "", revision }];
   if (!auto) return { status: "pending_approval", step1: null, history };
   history.push({ action: "approved_step1", byUserId: null, at, note: "auto", revision });
-  return { status: "pending_hr", step1: { auto: true, at, note: "auto", name: "อนุมัติอัตโนมัติ" }, history };
+  return { status: finalAtStep1 ? "approved" : "pending_hr", step1: { auto: true, at, note: "auto", name: "อนุมัติอัตโนมัติ" }, history };
 }
 
 /** The caller's own request (by linked employee) as a document, or a 404. */

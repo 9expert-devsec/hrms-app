@@ -184,8 +184,8 @@ export function MonthPicker({ value, onChange }) {
   );
 }
 
-/** A centred dialog with a title and a close button. */
-export function Modal({ title, onClose, children, testid }) {
+/** A centred dialog with a title and a close button. `wide`: 520 px instead of 440 (ขอทำ OT › เปลี่ยนวัน). */
+export function Modal({ title, onClose, children, testid, wide = false }) {
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
@@ -193,7 +193,7 @@ export function Modal({ title, onClose, children, testid }) {
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#0D1B2A]/40 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={title} data-testid={testid} className="max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-5 sm:max-w-[440px] sm:rounded-2xl">
+      <div role="dialog" aria-modal="true" aria-label={title} data-testid={testid} className={`max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl ${wide ? "sm:max-w-[520px]" : "sm:max-w-[440px]"}`}>
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-[18px] font-bold" style={{ color: NAVY }}>
             {title}
