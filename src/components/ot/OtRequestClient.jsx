@@ -12,7 +12,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight, Info, Loader2, Send, X } from "lucide-react";
+import { AlertTriangle, CalendarRange, Check, ChevronDown, ChevronLeft, ChevronRight, Info, Loader2, Send, X } from "lucide-react";
+import { OT_NO_APPROVER_MESSAGE } from "@/lib/ot/approvers";
 import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY, BLUE, FOCUS, INPUT, LINE, MUTED, NAVY, PAGE, PAGE_BG, SLATE } from "../hr/hrUi";
 import { thaiDateShort } from "@/lib/leave/format";
 import { parseDateKey, todayKey } from "@/lib/leave/countLeave";
@@ -316,6 +317,7 @@ export default function OtRequestClient() {
     if (!checked.ok) return setFormError(checked.error);
     if (!dayInfo?.isHoliday) return setFormError(NOT_OT_DAY);
     if (data?.approval?.mode === "missing") return setFormError("ยังไม่ได้กำหนดผู้อนุมัติ — ติดต่อฝ่ายบุคคล");
+    if (data?.approval?.mode === "unset") return setFormError(OT_NO_APPROVER_MESSAGE);
     setSaving(true);
     setFormError("");
     try {
@@ -343,6 +345,8 @@ export default function OtRequestClient() {
   const items = data?.items || [];
   const s = data?.stats;
   const approval = data?.approval;
+  // Round 58: no OT approver and not set to automatic by HR → no request can be sent.
+  const unset = approval?.mode === "unset";
 
   if (data && data.linked === false)
     return (
@@ -362,6 +366,12 @@ export default function OtRequestClient() {
             <h2 className="mb-4 text-[18px] font-bold" style={{ color: NAVY }}>
               {editing ? "แก้ไขคำขอ OT" : "ขอทำ OT"}
             </h2>
+            {unset && (
+              <p role="alert" className="mb-4 flex items-start gap-2 rounded-xl px-3 py-2.5 text-[14px] font-semibold" style={{ background: "#FEF2F2", color: "#B91C1C", border: "1px solid #FECACA" }} data-testid="ot-req-unset">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
+                {OT_NO_APPROVER_MESSAGE}
+              </p>
+            )}
             <div className="space-y-4">
               <div>
                 <p className="mb-1.5 text-[14px] font-semibold" style={{ color: NAVY }}>
@@ -404,6 +414,8 @@ export default function OtRequestClient() {
                     <p className="font-semibold" style={{ color: NAVY }}>ไม่มีผู้อนุมัติ — อนุมัติอัตโนมัติ</p>
                     <p style={{ color: SLATE }}>คำขอจะได้รับอนุมัติทันทีที่ส่ง</p>
                   </>
+                ) : approval.mode === "unset" ? (
+                  <p className="font-semibold" style={{ color: "#B91C1C" }}>{OT_NO_APPROVER_MESSAGE}</p>
                 ) : approval.mode === "missing" ? (
                   <p className="font-semibold" style={{ color: "#B91C1C" }}>ยังไม่ได้กำหนดผู้อนุมัติ — ติดต่อฝ่ายบุคคล</p>
                 ) : (
@@ -423,7 +435,7 @@ export default function OtRequestClient() {
                 <button type="button" onClick={reset} className={BTN_SECONDARY} data-testid="ot-req-clear">
                   {editing ? "ยกเลิกการแก้ไข" : "ล้าง"}
                 </button>
-                <button type="submit" disabled={saving || !data} className={BTN_PRIMARY} data-testid="ot-req-submit">
+                <button type="submit" disabled={saving || !data || unset} className={BTN_PRIMARY} data-testid="ot-req-submit">
                   {saving ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                   {editing ? "ส่งคำขออีกครั้ง" : "ส่งคำขอ"}
                 </button>

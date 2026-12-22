@@ -11,6 +11,7 @@ import { saveMySignature } from "../../../../../components/offsite/SignatureConf
 import { refreshInbox } from "../../../../../components/inbox/InboxProvider";
 import { formatLeaveAmount, leavePeriodText, thaiDateRange, thaiDateShort, thaiDateTime } from "@/lib/leave/format";
 import { STATUS_CHIPS } from "@/lib/leave/flow";
+import { attachmentDownloadHref } from "@/lib/leave/attachments";
 import { FORM_CATEGORY_LABELS } from "@/lib/leaveRules";
 import { BACKDATED_CHIP, OT_STATUS_CHIPS, timeRangeText } from "@/lib/ot/requestRules";
 import { formatOtHours } from "@/lib/ot/format";
@@ -524,10 +525,11 @@ function LeaveDetail({ d, onDone }) {
       </div>
       {showFiles && l.attachments.length > 0 && (
         <ul className="mt-2 space-y-1 text-[14px]">
-          {l.attachments.map((f) => (
-            <li key={f.url}>
+          {l.attachments.map((f, i) => (
+            <li key={`${i}-${f.url}`}>
               <a
-                href={`/api/leave/download?url=${encodeURIComponent(f.url)}&filename=${encodeURIComponent(f.name)}`}
+                href={attachmentDownloadHref(l._id, i)}
+                data-testid="detail-attachment"
                 className="underline"
                 style={{ color: BLUE }}
               >

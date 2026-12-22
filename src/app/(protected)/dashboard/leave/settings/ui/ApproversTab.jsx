@@ -6,7 +6,7 @@ import { AlertTriangle, Info, Loader2, Pencil, RotateCcw, UserRoundPlus, X } fro
 import PersonAvatar from "../../../../../../components/PersonAvatar";
 import { BLUE, BTN_PRIMARY, BTN_SECONDARY, FOCUS, INPUT, LINE, NAVY, SLATE } from "../../../../../../components/hr/hrUi";
 import { APPROVER_MODE_LABELS, approverMode, normalizeApprovers } from "@/lib/leaveRules";
-import { OT_SOURCE_LABELS, resolveOtApprovers } from "@/lib/ot/approvers";
+import { OT_APPROVER_STATES, OT_AUTO_CONFIRM, OT_SOURCE_LABELS, otApproverState, resolveOtApprovers } from "@/lib/ot/approvers";
 import Dialog from "./Dialog";
 import EmployeePicker from "./EmployeePicker";
 import { EmployeeFilter, SectionCard, callApi, filterEmployees } from "./shared";
@@ -23,6 +23,14 @@ const SOURCE_STYLE = {
   custom: { background: "#EEF4FF", color: "#1D4ED8" },
 };
 const SOURCES = ["leave", "custom"];
+
+// Round 58: an empty OT pair — following leave = not set (refused), custom = automatic (HR chose it).
+const OT_STATE_LABELS = { [OT_APPROVER_STATES.UNSET]: "ยังไม่กำหนด", [OT_APPROVER_STATES.AUTO]: "อนุมัติอัตโนมัติ" };
+const OT_STATE_STYLE = {
+  [OT_APPROVER_STATES.UNSET]: { background: "#FEE2E2", color: "#991B1B" },
+  [OT_APPROVER_STATES.AUTO]: { background: "#FEF3C7", color: "#92400E" },
+};
+const OT_STATES = [OT_APPROVER_STATES.UNSET, OT_APPROVER_STATES.AUTO];
 
 /** A row's effective OT pair (lib/ot/approvers.js — the server's rule). */
 const otPairOf = (e) => resolveOtApprovers({ custom: e.otCustom, ot1: e.ot1Id, ot2: e.ot2Id, leave1: e.approver1Id, leave2: e.approver2Id });
@@ -185,15 +193,23 @@ function EditButton({ e, onClick }) {
   );
 }
 
-function ApproverDialog({ employee, employees, byId, initial, title, url, onClose, onSaved }) {
-  const [pair, setPair] = useState(initial);
+function ApproverDialog({ employee, employees, byId, initial, title, url, onClose, onSaved, confirmEmpty = "" }) {
+  const [pair, setPairRaw] = useState(initial);
   const [picking, setPicking] = useState(null); // 1 | 2
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // Round 58 (OT): saving an empty pair asks first — `confirming` is shown until the pair changes.
+  const [confirming, setConfirming] = useState(false);
+  const setPair = (fn) => {
+    setConfirming(false);
+    setPairRaw(fn);
+  };
   const norm = normalizeApprovers(pair.a1, pair.a2);
   const mode = approverMode(pair.a1, pair.a2);
+  const needsConfirm = !!confirmEmpty && !norm.approver1Id && !norm.approver2Id;
 
   async function save() {
+    if (needsConfirm && !confirming) return setConfirming(true);
     setSaving(true);
     setError("");
     try {
@@ -246,7 +262,7 @@ function ApproverDialog({ employee, employees, byId, initial, title, url, onClos
         <>
           <button type="button" onClick={onClose} className={BTN_SECONDARY}>ยกเลิก</button>
           <button type="button" onClick={save} disabled={saving} className={BTN_PRIMARY} data-testid="approver-save">
-            {saving && <Loader2 size={15} className="animate-spin" aria-hidden />} บันทึก
+            {saving && <Loader2 size={15} className="animate-spin" aria-hidden />} {confirming ? "ยืนยันบันทึก" : "บันทึก"}
           </button>
         </>
       }
@@ -259,6 +275,12 @@ function ApproverDialog({ employee, employees, byId, initial, title, url, onClos
           {mode === "single" && pair.a2 && !pair.a1 && " (ผู้อนุมัติ 2 จะถูกบันทึกเป็นผู้อนุมัติ 1)"}
           {pair.a1 && pair.a1 === pair.a2 && " (เลือกคนเดียวกันสองช่อง — บันทึกเป็นผู้อนุมัติ 1 คนเดียว)"}
         </p>
+        {confirming && (
+          <p role="alert" className="flex items-start gap-2 rounded-xl px-3 py-2.5 text-[14px] font-semibold" style={{ background: "#FEF3C7", color: "#92400E" }} data-testid="approver-confirm-empty">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden />
+            {confirmEmpty}
+          </p>
+        )}
         {error && <p role="alert" className="text-[14px] font-medium" style={{ color: "#B91C1C" }} data-testid="approver-error">{error}</p>}
       </div>
       {picking && (
@@ -287,6 +309,17 @@ function SourcePill({ source }) {
   );
 }
 
+/** "ยังไม่กำหนด" (red) or "อนุมัติอัตโนมัติ" for an empty OT pair; nothing when there is an approver. */
+function OtStatePill({ pair }) {
+  const state = otApproverState(pair);
+  if (!OT_STATE_LABELS[state]) return null;
+  return (
+    <span className="inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-semibold" style={OT_STATE_STYLE[state]} data-testid="ot-approver-state" data-state={state}>
+      {OT_STATE_LABELS[state]}
+    </span>
+  );
+}
+
 function ResetButton({ e, busy, onClick }) {
   return (
     <button type="button" onClick={onClick} disabled={busy} className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2.5 text-[13px] font-semibold md:min-h-[36px] ${FOCUS} disabled:opacity-50`} style={{ color: BLUE }} aria-label={`กลับไปใช้ผู้อนุมัติตามการลาสำหรับ ${e.name}`} data-testid="ot-approver-reset">
@@ -300,16 +333,30 @@ function OtApprovers({ employees, setEmployees, departments, filter, setFilter, 
   const searchParams = useSearchParams();
   // ที่มา filter: read from the URL, written with router.replace — never kept in state.
   const source = SOURCES.includes(searchParams.get("source")) ? searchParams.get("source") : "";
-  const setSource = (v) => {
+  // Round 58: ?otstate=unset|auto — the same URL-only pattern.
+  const otState = OT_STATES.includes(searchParams.get("otstate")) ? searchParams.get("otstate") : "";
+  const setParam = (key, v) => {
     const q = new URLSearchParams(window.location.search);
-    if (v) q.set("source", v);
-    else q.delete("source");
+    if (v) q.set(key, v);
+    else q.delete(key);
     router.replace(`${window.location.pathname}?${q}`, { scroll: false });
   };
+  const setSource = (v) => setParam("source", v);
   const [editing, setEditing] = useState(null);
   const [resetting, setResetting] = useState(null);
   const byId = useMemo(() => new Map(employees.map((e) => [e._id, e])), [employees]);
-  const rows = useMemo(() => filterEmployees(employees, filter).map((e) => ({ e, pair: otPairOf(e) })).filter((r) => !source || r.pair.source === source), [employees, filter, source]);
+  const rows = useMemo(
+    () => filterEmployees(employees, filter).map((e) => ({ e, pair: otPairOf(e) })).filter((r) => (!source || r.pair.source === source) && (!otState || otApproverState(r.pair) === otState)),
+    [employees, filter, source, otState]
+  );
+  const stateCounts = useMemo(() => {
+    const c = { [OT_APPROVER_STATES.UNSET]: 0, [OT_APPROVER_STATES.AUTO]: 0 };
+    for (const e of employees) {
+      const st = otApproverState(otPairOf(e));
+      if (st in c) c[st] += 1;
+    }
+    return c;
+  }, [employees]);
 
   const patch = (id, saved) => setEmployees((list) => list.map((x) => (x._id === id ? { ...x, otCustom: saved.otCustom, ot1Id: saved.ot1Id, ot2Id: saved.ot2Id } : x)));
   async function reset(e) {
@@ -334,7 +381,23 @@ function OtApprovers({ employees, setEmployees, departments, filter, setFilter, 
     <SectionCard title="ผู้อนุมัติ OT" testid="ot-approvers">
       <p className="mb-3 flex items-start gap-2 rounded-xl px-3 py-2.5 text-[13px]" style={{ background: "#EEF4FF", color: "#1D4ED8" }} data-testid="ot-approvers-info">
         <Info size={15} className="mt-0.5 shrink-0" aria-hidden />
-        เริ่มต้นใช้ผู้อนุมัติชุดเดียวกับการลา ถ้าแก้ผู้อนุมัติการลา ฝั่ง OT จะเปลี่ยนตาม · ตั้งเฉพาะ OT ให้คนที่ต้องการแยกได้
+        เริ่มต้นใช้ผู้อนุมัติชุดเดียวกับการลา ถ้าแก้ผู้อนุมัติการลา ฝั่ง OT จะเปลี่ยนตาม · ตั้งเฉพาะ OT ให้คนที่ต้องการแยกได้ · ไม่มีผู้อนุมัติ = ยังไม่กำหนด ขอ OT ไม่ได้ จนกว่าจะกำหนด หรือบันทึกเป็นอนุมัติอัตโนมัติ
+      </p>
+      <p className="mb-3 flex flex-wrap gap-2 text-[13px]" data-testid="ot-state-counts">
+        {OT_STATES.map((st) => (
+          <button
+            key={st}
+            type="button"
+            onClick={() => setParam("otstate", otState === st ? "" : st)}
+            aria-pressed={otState === st}
+            className={`inline-flex min-h-[32px] items-center rounded-full px-3 font-semibold ${FOCUS}`}
+            style={{ ...OT_STATE_STYLE[st], boxShadow: otState === st ? `inset 0 0 0 2px ${OT_STATE_STYLE[st].color}` : undefined }}
+            data-testid={`ot-state-count-${st}`}
+            data-count={stateCounts[st]}
+          >
+            {OT_STATE_LABELS[st]} {stateCounts[st]}
+          </button>
+        ))}
       </p>
       <div className="mb-4 flex flex-col gap-2 lg:flex-row">
         <div className="min-w-0 flex-1">
@@ -372,11 +435,13 @@ function OtApprovers({ employees, setEmployees, departments, filter, setFilter, 
               </thead>
               <tbody>
                 {rows.map(({ e, pair }) => (
-                  <tr key={e._id} style={{ borderTop: "1px solid #EEF2F8" }} data-testid="ot-approver-row" data-id={e._id} data-source={pair.source}>
+                  <tr key={e._id} style={{ borderTop: "1px solid #EEF2F8" }} data-testid="ot-approver-row" data-id={e._id} data-source={pair.source} data-state={otApproverState(pair)}>
                     <td className="px-3 py-3"><Person e={e} /></td>
                     <td className="px-3 py-3"><ApproverName person={byId.get(pair.approver1Id)} slot={1} /></td>
                     <td className="px-3 py-3"><ApproverName person={byId.get(pair.approver2Id)} slot={2} /></td>
-                    <td className="px-3 py-3"><SourcePill source={pair.source} /></td>
+                    <td className="px-3 py-3">
+                      <div className="flex flex-wrap gap-1"><SourcePill source={pair.source} /><OtStatePill pair={pair} /></div>
+                    </td>
                     <td className="px-3 py-3">{actions(e, pair)}</td>
                   </tr>
                 ))}
@@ -398,7 +463,7 @@ function OtApprovers({ employees, setEmployees, departments, filter, setFilter, 
                   <dd className="min-w-0"><ApproverName person={byId.get(pair.approver2Id)} slot={2} /></dd>
                 </dl>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <SourcePill source={pair.source} />
+                  <div className="flex flex-wrap gap-1"><SourcePill source={pair.source} /><OtStatePill pair={pair} /></div>
                   {pair.source === "custom" && <ResetButton e={e} busy={resetting === e._id} onClick={() => reset(e)} />}
                 </div>
               </div>
@@ -418,6 +483,7 @@ function OtApprovers({ employees, setEmployees, departments, filter, setFilter, 
           })()}
           title={`ผู้อนุมัติ OT ของ ${editing.name}`}
           url={`/api/leave-settings/ot-approvers/${editing._id}`}
+          confirmEmpty={OT_AUTO_CONFIRM}
           onClose={() => setEditing(null)}
           onSaved={(saved) => {
             patch(editing._id, saved);

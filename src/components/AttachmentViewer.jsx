@@ -2,19 +2,12 @@
 
 import { useState } from "react";
 import { Paperclip, FileText, X, Download } from "lucide-react";
+import { attachmentDownloadHref, isImageUrl, leaveAttachmentList } from "@/lib/leave/attachments";
 
 const NAVY = "#0D1B2A";
 const BLUE = "#005CFF";
 const SLATE = "#5E6A7E";
 const ICE = "#F8FAFD";
-
-const IMG_EXTS = [".jpg", ".jpeg", ".png", ".gif", ".webp"];
-
-function isImageUrl(url) {
-  if (!url) return false;
-  const lower = url.toLowerCase();
-  return IMG_EXTS.some((ext) => lower.includes(ext));
-}
 
 function fmtSize(bytes) {
   if (!bytes) return "";
@@ -23,31 +16,18 @@ function fmtSize(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// Normalize: combine new attachments[] + legacy attachmentUrl into one array
-function getAttachments(leave) {
-  const list = [];
-  if (Array.isArray(leave.attachments)) {
-    list.push(...leave.attachments);
-  }
-  if (leave.attachmentUrl && !list.some((a) => a.url === leave.attachmentUrl)) {
-    list.push({
-      url: leave.attachmentUrl,
-      name: "attachment",
-      type: isImageUrl(leave.attachmentUrl) ? "image" : "document",
-      size: 0,
-    });
-  }
-  return list;
-}
+// The stored attachments + legacy attachmentUrl as one list (lib/leave/attachments.js);
+// a file's position in it is what the download link sends.
+const getAttachments = leaveAttachmentList;
 
 export function hasAttachments(leave) {
   return getAttachments(leave).length > 0;
 }
 
-function handleDownload(att) {
-  const proxyUrl = `/api/leave/download?url=${encodeURIComponent(att.url)}&filename=${encodeURIComponent(att.name || "document")}`;
+// Round 58: the server finds the file from the leave id + position and checks who may open the leave.
+function handleDownload(leaveId, index, att) {
   const a = document.createElement("a");
-  a.href = proxyUrl;
+  a.href = attachmentDownloadHref(leaveId, index);
   a.download = att.name || "document";
   document.body.appendChild(a);
   a.click();
@@ -101,7 +81,8 @@ export default function AttachmentViewer({ leave }) {
               <button
                 key={i}
                 type="button"
-                onClick={() => handleDownload(att)}
+                onClick={() => handleDownload(leave._id, i, att)}
+                data-testid="attachment-download"
                 className="flex items-center gap-2"
                 style={{
                   background: ICE,

@@ -11,7 +11,7 @@ import { approvalPathOf, listHolidaysBetween } from "@/lib/leave/requests";
 import { iso, oid, ownDoc, revisionOf, str, submissionState } from "@/lib/approvalFlow/engine";
 import { otKind } from "@/lib/ot/kind";
 import { notifyOt } from "@/lib/ot/notify";
-import { otApproversOfEmployee } from "@/lib/ot/approvers";
+import { OT_APPROVER_STATES, OT_NO_APPROVER_MESSAGE, otApproverState, otApproversOfEmployee } from "@/lib/ot/approvers";
 import { NOT_OT_DAY, dayReasonText, otDayInfo } from "@/lib/ot/days";
 import {
   OT_ACTIVE_STATUSES,
@@ -55,9 +55,15 @@ async function assertNoRecord(doc) {
   if (doc.status === "approved" && (await OTRecord.exists({ employeeId: doc.employeeId, date: doc.date }))) throw new LeaveError(RECORD_EXISTS, 409);
 }
 
-/** The approval path from the employee's OT approvers (lib/ot/approvers.js). */
+/**
+ * The approval path from the employee's OT approvers (lib/ot/approvers.js).
+ * Round 58: an empty pair is "auto" only when HR set it (custom); someone
+ * following leave with no leave approver gets mode "unset" (refused).
+ */
 export async function otApprovalPathOf(emp) {
-  return approvalPathOf(emp, otApproversOfEmployee(emp));
+  const pair = otApproversOfEmployee(emp);
+  if (otApproverState(pair) === OT_APPROVER_STATES.UNSET) return { mode: "unset", approvers: [] };
+  return approvalPathOf(emp, pair);
 }
 
 /** Checks a submitted form → the fields to store. `existing`: the request edited / replaced (left out of the duplicate check). */
@@ -72,6 +78,7 @@ async function prepareOt(session, body = {}, { existing = null, work = null } = 
 
   const path = await otApprovalPathOf(emp);
   if (path.mode === "missing") throw new LeaveError("ยังไม่ได้กำหนดผู้อนุมัติ — ติดต่อฝ่ายบุคคล", 400, "approvers");
+  if (path.mode === "unset") throw new LeaveError(OT_NO_APPROVER_MESSAGE, 400, "approvers");
 
   return {
     emp,

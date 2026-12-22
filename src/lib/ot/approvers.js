@@ -33,6 +33,26 @@ export const otApproversOfEmployee = (emp) =>
 export const OT_SOURCE_LABELS = { leave: "ตามผู้อนุมัติการลา", custom: "กำหนดเฉพาะ OT" };
 
 /**
+ * Round 58 — OT has no HR step, so an empty pair approves a request on
+ * submit. That is allowed only when HR chose it:
+ *   custom (otApproverCustom true) with an empty pair → "auto"
+ *   following leave with an empty LEAVE pair         → "unset" (refused)
+ *   any approver                                      → "set"
+ */
+export const OT_APPROVER_STATES = { AUTO: "auto", UNSET: "unset", SET: "set" };
+export const OT_NO_APPROVER_MESSAGE = "ยังไม่ได้กำหนดผู้อนุมัติ OT — ติดต่อฝ่ายบุคคล";
+export const OT_AUTO_CONFIRM = "คำขอ OT ของคนนี้จะอนุมัติอัตโนมัติ โดยไม่มีผู้ตรวจ";
+
+/** The state of a resolved pair ({ approver1Id, approver2Id, source }). */
+export function otApproverState(resolved) {
+  if (resolved?.approver1Id || resolved?.approver2Id) return OT_APPROVER_STATES.SET;
+  return resolved?.source === "custom" ? OT_APPROVER_STATES.AUTO : OT_APPROVER_STATES.UNSET;
+}
+
+/** The same, from an Employee document (or lean object). */
+export const otApproverStateOfEmployee = (emp) => otApproverState(otApproversOfEmployee(emp));
+
+/**
  * Employee filter: "employees this person approves" — leave (round 39) or OT.
  * An employee on custom OT approvers adds their OT pair. Used by
  * rbac/resolveRole.isLeaveApproverEmployee and approvalFlow/inbox (the tabs).
