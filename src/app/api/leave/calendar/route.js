@@ -1,54 +1,18 @@
-// src/app/api/leave/calendar/route.js
+// GET /api/leave/calendar?year=YYYY&month=1-12 — ปฏิทินการลา (round 56, leave_calendar).
+// The leaves in effect overlapping the month (approved, cancel_requested, legacy hod_approved), with
+// the used / quota figure per counted day, and the month's holidays. No reason, attachments or signatures.
 import { NextResponse } from "next/server";
-import { requirePageApi } from "@/lib/rbac/guard";
-import dbConnect from "@/lib/mongoose";
-import Leave from "@/models/Leave";
-import { employeeDisplayName } from "@/lib/employeeName";
+import { leaveCalendar } from "@/lib/leave/calendar";
+import { readCalendarParams } from "@/lib/leave/calendarRules";
+import { runWfh } from "@/lib/wfh/http";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(req) {
-  try {
-    const gate = await requirePageApi("leave_calendar");
-    if (gate.res) return gate.res;
-    const { session } = gate;
-
-    await dbConnect();
-
-    const { searchParams } = new URL(req.url);
-    const month = Number(searchParams.get("month"));
-    const year = Number(searchParams.get("year"));
-
-    if (!month || !year || month < 1 || month > 12) {
-      return NextResponse.json({ ok: false, message: "ต้องระบุ month (1-12) และ year" }, { status: 400 });
-    }
-
-    // First and last day of the given month
-    const monthStart = new Date(`${year}-${String(month).padStart(2, "0")}-01`);
-    const monthEnd = new Date(year, month, 0, 23, 59, 59, 999); // last day of month
-
-    // Leaves that overlap the month: startDate <= monthEnd AND endDate >= monthStart
-    const items = await Leave.find({
-      status: { $in: ["approved", "hod_approved"] },
-      startDate: { $lte: monthEnd },
-      endDate: { $gte: monthStart },
-    })
-      .populate("employeeId", "firstName lastName firstNameTh lastNameTh department photoUrl")
-      .sort({ startDate: 1 })
-      .lean();
-
-    const result = items.map((item) => ({
-      employeeId: item.employeeId?._id,
-      employeeName: item.employeeId ? employeeDisplayName(item.employeeId) : "Unknown",
-      department: item.employeeId?.department,
-      leaveType: item.leaveType,
-      startDate: item.startDate,
-      endDate: item.endDate,
-      totalDays: item.totalDays,
-      status: item.status,
-    }));
-
-    return NextResponse.json({ ok: true, items: result });
-  } catch (err) {
-    console.error("GET /api/leave/calendar error:", err);
-    return NextResponse.json({ ok: false, message: err.message }, { status: 500 });
+  const sp = new URL(req.url).searchParams;
+  if (!/^\d{4}$/.test(sp.get("year") || "") || !/^(0?[1-9]|1[0-2])$/.test(sp.get("month") || "")) {
+    return NextResponse.json({ ok: false, message: "ต้องระบุ month (1-12) และ year" }, { status: 400 });
   }
+  const { year, month } = readCalendarParams(sp);
+  return runWfh(["leave_calendar"], "GET /api/leave/calendar", (session) => leaveCalendar(session, { year, month }));
 }
