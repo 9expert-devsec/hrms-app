@@ -10,6 +10,7 @@ import { deletedAccount } from "@/lib/deletedAccount";
 import { EMPLOYEE_NAME_FIELDS, employeeDisplayName, employeeFullNameTh } from "@/lib/employeeName";
 import { isNewFlowLeave, leaveDocument } from "@/lib/leave/document";
 import { leaveErrorResponse } from "@/lib/leave/requests";
+import { sanitizeLeaveAttachments } from "@/lib/leave/attachments";
 
 /* ---------- GET ---------- */
 export async function GET(_req, { params }) {
@@ -74,7 +75,7 @@ export async function GET(_req, { params }) {
       leave.hrApproverName = raw?.hrApproverId ? nameOf(raw.hrApproverId) : null;
     }
 
-    return NextResponse.json({ ok: true, leave });
+    return NextResponse.json({ ok: true, leave: sanitizeLeaveAttachments(leave) });
   } catch (err) {
     console.error("GET /api/leave/[id] error:", err);
     return NextResponse.json({ ok: false, message: err.message }, { status: 500 });
@@ -107,7 +108,8 @@ export async function PATCH(req, { params }) {
     }
 
     const body = await req.json();
-    const allowed = ["leaveType", "startDate", "endDate", "reason", "attachmentUrl"];
+    // Round 59: attachmentUrl is no longer writable here (files come only from upload tokens).
+    const allowed = ["leaveType", "startDate", "endDate", "reason"];
     for (const key of allowed) {
       if (body[key] !== undefined) leave[key] = body[key];
     }
@@ -127,7 +129,7 @@ export async function PATCH(req, { params }) {
     }
 
     await leave.save();
-    return NextResponse.json({ ok: true, leave });
+    return NextResponse.json({ ok: true, leave: sanitizeLeaveAttachments(leave) });
   } catch (err) {
     console.error("PATCH /api/leave/[id] error:", err);
     return NextResponse.json({ ok: false, message: err.message }, { status: 500 });
@@ -162,7 +164,7 @@ export async function DELETE(_req, { params }) {
     leave.status = "cancelled";
     await leave.save();
 
-    return NextResponse.json({ ok: true, leave });
+    return NextResponse.json({ ok: true, leave: sanitizeLeaveAttachments(leave) });
   } catch (err) {
     console.error("DELETE /api/leave/[id] error:", err);
     return NextResponse.json({ ok: false, message: err.message }, { status: 500 });

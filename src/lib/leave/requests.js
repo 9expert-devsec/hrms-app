@@ -25,6 +25,8 @@ import {
 import { formatLeaveAmount } from "@/lib/leave/format";
 import { notifyLeave } from "@/lib/leave/notify";
 import { LeaveError } from "@/lib/leave/errors";
+import { publicAttachmentList, storedAttachmentList } from "@/lib/leave/attachments";
+import { verifyAttachmentToken } from "@/lib/leave/attachmentToken";
 import { leaveKind } from "@/lib/leave/kind";
 import { ownDoc, submissionState, withdraw } from "@/lib/approvalFlow/engine";
 import {
@@ -151,26 +153,41 @@ async function lastApprovedLeave(employeeId, { beforeKey = null, excludeLeaveId 
 
 /* ── validation shared by submit and resubmit ───────────────── */
 
-function cleanAttachments(list) {
-  if (!Array.isArray(list)) return [];
+/**
+ * Round 59 — the ONLY two forms an attachment may take in a submit:
+ *   { token }          an upload token (lib/leave/attachmentToken.js): valid,
+ *                      not expired, issued to the submitting user; every
+ *                      stored field comes from the token;
+ *   { keep: position } resubmit only: a file already stored on THIS leave
+ *                      (publicAttachmentList position), copied from the record.
+ * Anything else — a URL or a public id from the browser included — is 400.
+ */
+const ATTACHMENT_INVALID = "ไฟล์แนบไม่ถูกต้อง";
+const ATTACHMENT_EXPIRED = "ไฟล์แนบหมดอายุ กรุณาแนบใหม่";
+
+function cleanAttachments(list, { userId, existing = null } = {}) {
+  if (list == null) return [];
+  if (!Array.isArray(list)) throw new LeaveError(ATTACHMENT_INVALID, 400, "attachments");
   if (list.length > MAX_ATTACHMENTS) throw new LeaveError(`แนบไฟล์ได้ไม่เกิน ${MAX_ATTACHMENTS} ไฟล์`, 400, "attachments");
+  const stored = existing ? storedAttachmentList(existing) : [];
+  const seen = new Set();
   return list.map((a) => {
-    const url = String(a?.url || "");
-    let ok = false;
-    try {
-      const u = new URL(url);
-      ok = u.protocol === "https:" && u.hostname === "res.cloudinary.com";
-    } catch {
-      ok = false;
+    const keys = a && typeof a === "object" && !Array.isArray(a) ? Object.keys(a) : [];
+    if (keys.length === 1 && keys[0] === "token") {
+      const v = verifyAttachmentToken(a.token, userId);
+      if (!v.ok) throw new LeaveError(v.reason === "expired" ? ATTACHMENT_EXPIRED : ATTACHMENT_INVALID, 400, "attachments");
+      const dup = `t:${v.file.publicId}`;
+      if (seen.has(dup)) throw new LeaveError(ATTACHMENT_INVALID, 400, "attachments");
+      seen.add(dup);
+      return { ...v.file, delivery: "authenticated" };
     }
-    if (!ok) throw new LeaveError("ไฟล์แนบไม่ถูกต้อง", 400, "attachments");
-    return {
-      url,
-      publicId: String(a.publicId || "").slice(0, 300),
-      name: String(a.name || "ไฟล์แนบ").slice(0, 200),
-      type: a.type === "image" ? "image" : "document",
-      size: Number(a.size) > 0 ? Number(a.size) : 0,
-    };
+    if (keys.length === 1 && keys[0] === "keep" && existing && Number.isInteger(a.keep) && a.keep >= 0 && a.keep < stored.length) {
+      const dup = `k:${a.keep}`;
+      if (seen.has(dup)) throw new LeaveError(ATTACHMENT_INVALID, 400, "attachments");
+      seen.add(dup);
+      return stored[a.keep];
+    }
+    throw new LeaveError(ATTACHMENT_INVALID, 400, "attachments");
   });
 }
 
@@ -215,7 +232,7 @@ async function prepareLeave(session, body = {}, { existing = null } = {}) {
   const contact = String(body.contactDuringLeave || "").trim();
   if (!contact) throw new LeaveError("กรุณาระบุช่องทางติดต่อระหว่างลา", 400, "contactDuringLeave");
   if (contact.length > CONTACT_MAX) throw new LeaveError(`ช่องทางติดต่อยาวเกิน ${CONTACT_MAX} ตัวอักษร`, 400, "contactDuringLeave");
-  const attachments = cleanAttachments(body.attachments);
+  const attachments = cleanAttachments(body.attachments, { userId: session.user.id, existing });
   const attachFrom = type.requiresAttachmentFromDays;
   if (attachFrom !== null && attachFrom !== undefined && count.totalHours >= attachFrom * hoursPerDay && !attachments.length) {
     throw new LeaveError(`${type.nameTh}ตั้งแต่ ${attachFrom} วันขึ้นไปต้องแนบเอกสาร (เช่น ใบรับรองแพทย์)`, 400, "attachments");
@@ -396,7 +413,8 @@ export async function buildRequestContext(session, { leaveId = null } = {}) {
           endTime: editing.endTime || "",
           reason: editing.reason || "",
           contactDuringLeave: editing.contactDuringLeave || "",
-          attachments: (editing.attachments || []).map((a) => ({ url: a.url, publicId: a.publicId || "", name: a.name || "ไฟล์แนบ", type: a.type || "document", size: a.size || 0 })),
+          // Round 59: no URL / public id — position, name, type, size (kept on resubmit as { keep: position }).
+          attachments: publicAttachmentList(editing),
           returnInfo: editing.returnInfo
             ? {
                 step: editing.returnInfo.step || 1,

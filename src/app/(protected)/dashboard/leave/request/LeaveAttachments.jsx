@@ -2,15 +2,20 @@
 
 import { FileText, ImageIcon, Paperclip, X } from "lucide-react";
 import { prepareUpload, uploadErrorMessage } from "@/lib/client/resizeImage";
+import { attachmentDownloadHref } from "@/lib/leave/attachments";
 import { FOCUS, LINE, MUTED, NAVY, SLATE, BLUE } from "../../../../../components/hr/hrUi";
 
 /**
  * แนบไฟล์ (ถ้ามี) — the leave upload (moved from the first ขอลา page): images
  * are resized first (prepareUpload), anything still over 4 MB is refused,
- * then POST /api/upload/cloudinary. `value`: [{ id, url, publicId, name,
- * type, size, status: resizing | uploading | done | error, preview?, error? }].
+ * then POST /api/upload/cloudinary. `value`: [{ id, name, type, size,
+ * status: resizing | uploading | done | error, preview?, error?, token?, keep? }].
+ *
+ * Round 59: the upload returns an opaque `token` (no URL): a file just picked
+ * shows its local preview and has no link. A stored file of the leave being
+ * edited (`keep` = its position) links to /api/leave/download.
  */
-export default function LeaveAttachments({ value, onChange, required = false }) {
+export default function LeaveAttachments({ value, onChange, required = false, leaveId = null }) {
   const update = (id, patch) => onChange((list) => list.map((a) => (a.id === id ? { ...a, ...patch } : a)));
 
   async function addFiles(files) {
@@ -19,7 +24,7 @@ export default function LeaveAttachments({ value, onChange, required = false }) 
       const isImg = f.type.startsWith("image/");
       onChange((list) => [
         ...list,
-        { id, name: f.name, size: f.size, type: isImg ? "image" : "document", status: isImg ? "resizing" : "uploading", url: "", publicId: "", preview: isImg ? URL.createObjectURL(f) : null },
+        { id, name: f.name, size: f.size, type: isImg ? "image" : "document", status: isImg ? "resizing" : "uploading", token: "", preview: isImg ? URL.createObjectURL(f) : null },
       ]);
       try {
         const ready = await prepareUpload(f);
@@ -32,7 +37,7 @@ export default function LeaveAttachments({ value, onChange, required = false }) 
           throw new Error(uploadErrorMessage(res, err));
         }
         const data = await res.json();
-        update(id, { status: "done", url: data.url, publicId: data.publicId });
+        update(id, { status: "done", token: data.token });
       } catch (err) {
         update(id, { status: "error", error: err.message });
       }
@@ -64,7 +69,7 @@ export default function LeaveAttachments({ value, onChange, required = false }) 
       {value.length > 0 && (
         <ul className="mt-2 space-y-1.5">
           {value.map((att) => (
-            <li key={att.id} className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: "#F8FAFD", border: `1px solid ${LINE}` }} data-testid="leave-attachment" data-status={att.status}>
+            <li key={att.id} className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: "#F8FAFD", border: `1px solid ${LINE}` }} data-testid="leave-attachment" data-status={att.status} data-keep={Number.isInteger(att.keep) ? att.keep : ""}>
               {att.type === "image" && att.preview ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={att.preview} alt="" className="h-9 w-9 shrink-0 rounded-md object-cover" />
@@ -74,8 +79,17 @@ export default function LeaveAttachments({ value, onChange, required = false }) 
                 </span>
               )}
               <div className="min-w-0 flex-1">
-                {att.url ? (
-                  <a href={att.url} target="_blank" rel="noreferrer" className="block truncate text-[13px] font-medium underline-offset-2 hover:underline" style={{ color: NAVY }}>{att.name}</a>
+                {leaveId && Number.isInteger(att.keep) ? (
+                  <a
+                    href={attachmentDownloadHref(leaveId, att.keep, { view: att.viewable !== false })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block truncate text-[13px] font-medium underline-offset-2 hover:underline"
+                    style={{ color: NAVY }}
+                    data-testid="leave-attachment-link"
+                  >
+                    {att.name}
+                  </a>
                 ) : (
                   <p className="truncate text-[13px] font-medium" style={{ color: NAVY }}>{att.name}</p>
                 )}

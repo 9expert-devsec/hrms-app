@@ -6,6 +6,7 @@ import { leaveListEmployeeIds } from "@/lib/rbac/leaveScope";
 import dbConnect from "@/lib/mongoose";
 import Leave from "@/models/Leave";
 import { getOwnEmployee } from "@/lib/rbac/scopeQueries";
+import { sanitizeLeaveAttachments } from "@/lib/leave/attachments";
 import { submitLeave, leaveErrorResponse } from "@/lib/leave/requests";
 
 /* ---------- GET ---------- */
@@ -64,7 +65,8 @@ export async function GET(req) {
       .sort({ createdAt: -1 })
       .lean();
 
-    return NextResponse.json({ ok: true, items });
+    // Round 59: attachments as position / name / type / size only — no URL, no public id.
+    return NextResponse.json({ ok: true, items: items.map(sanitizeLeaveAttachments) });
   } catch (err) {
     console.error("GET /api/leave error:", err);
     return NextResponse.json({ ok: false, message: err.message }, { status: 500 });

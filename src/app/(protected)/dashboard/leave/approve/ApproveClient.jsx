@@ -524,19 +524,27 @@ function LeaveDetail({ d, onDone }) {
         )}
       </div>
       {showFiles && l.attachments.length > 0 && (
-        <ul className="mt-2 space-y-1 text-[14px]">
-          {l.attachments.map((f, i) => (
-            <li key={`${i}-${f.url}`}>
-              <a
-                href={attachmentDownloadHref(l._id, i)}
-                data-testid="detail-attachment"
-                className="underline"
-                style={{ color: BLUE }}
-              >
-                {f.name}
-              </a>
-            </li>
-          ))}
+        <ul className="mt-2 space-y-1.5 text-[14px]" data-testid="detail-attachments">
+          {/* Round 59: no URL in the data — open (images / PDF, inline) and download through the permission-checked route. */}
+          {l.attachments.map((f, i) => {
+            const pos = Number.isInteger(f.position) ? f.position : i;
+            return (
+              <li key={pos} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="inline-flex min-w-0 items-center gap-1.5" style={{ color: NAVY }}>
+                  <Paperclip size={14} aria-hidden style={{ color: SLATE }} />
+                  <span className="break-all">{f.name}</span>
+                </span>
+                {f.viewable && (
+                  <a href={attachmentDownloadHref(l._id, pos, { view: true })} target="_blank" rel="noopener noreferrer" className="font-semibold underline" style={{ color: BLUE }} data-testid="detail-attachment-view">
+                    เปิดดู
+                  </a>
+                )}
+                <a href={attachmentDownloadHref(l._id, pos)} download={f.name} className="font-semibold underline" style={{ color: BLUE }} data-testid="detail-attachment">
+                  ดาวน์โหลด
+                </a>
+              </li>
+            );
+          })}
         </ul>
       )}
 

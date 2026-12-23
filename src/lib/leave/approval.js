@@ -10,6 +10,7 @@ import { fiscalYearStats } from "@/lib/leave/stats";
 import { ALREADY_ACTED, leaveKind } from "@/lib/leave/kind";
 import * as flow from "@/lib/approvalFlow/engine";
 import { listItem } from "@/lib/approvalFlow/inbox";
+import { publicAttachmentList } from "@/lib/leave/attachments";
 
 /**
  * Leave approval (QF-HRD-001), round 41. Callers must have called dbConnect().
@@ -107,7 +108,8 @@ export async function approvalDetail(session, id) {
       lastLeave: leave.lastLeaveSnapshot
         ? { ...leave.lastLeaveSnapshot, startDate: dateKeyOf(leave.lastLeaveSnapshot.startDate), endDate: dateKeyOf(leave.lastLeaveSnapshot.endDate) }
         : null,
-      attachments: (leave.attachments || []).map((a) => ({ url: a.url, name: a.name || "ไฟล์แนบ", type: a.type || "document", size: a.size || 0 })),
+      // Round 59: position, name, type, size — never a URL or public id (files open via /api/leave/download).
+      attachments: publicAttachmentList(leave).map((x) => ({ ...x, name: x.name || "ไฟล์แนบ" })),
       autoApproved: !!leave.autoApproved,
       approvers: approverIds.map((aid, i) => ({ role: i === 0 ? "approver1" : "approver2", name: emps.get(aid)?.name || "-" })),
       step1: flow.stepOut(leave.step1),

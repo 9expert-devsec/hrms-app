@@ -150,12 +150,18 @@ const LeaveSchema = new Schema(
 
     attachmentUrl: { type: String }, // backward compat with old records
 
+    // Round 59: new files are Cloudinary `authenticated` — delivery
+    // "authenticated", resourceType + format, NO url (read only through
+    // /api/leave/download). Older records have no delivery and keep their url.
     attachments: [{
-      url:      { type: String },
-      publicId: { type: String },
-      name:     { type: String },
-      type:     { type: String, enum: ["image", "document"] },
-      size:     { type: Number },
+      url:          { type: String },
+      publicId:     { type: String },
+      name:         { type: String },
+      type:         { type: String, enum: ["image", "document"] },
+      size:         { type: Number },
+      delivery:     { type: String, enum: ["authenticated"] },
+      resourceType: { type: String, enum: ["image", "raw"] },
+      format:       { type: String },
     }],
 
     // Requester's signature: a PNG copy taken at submit (the profile signature).

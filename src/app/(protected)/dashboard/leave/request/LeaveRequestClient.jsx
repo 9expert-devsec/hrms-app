@@ -59,7 +59,8 @@ export default function LeaveRequestClient({ ctx }) {
   const [endTime, setEndTime] = useState(editing?.endTime || "");
   const [reason, setReason] = useState(editing?.reason || "");
   const [contact, setContact] = useState(editing ? editing.contactDuringLeave : employee.phone);
-  const [attachments, setAttachments] = useState(() => (editing?.attachments || []).map((a, i) => ({ ...a, id: `saved-${i}`, status: "done" })));
+  // Round 59: stored files keep their ORIGINAL position (`keep`) — removing one never shifts the others.
+  const [attachments, setAttachments] = useState(() => (editing?.attachments || []).map((a, i) => ({ ...a, id: `saved-${a.position ?? i}`, keep: a.position ?? i, status: "done" })));
   const [sig, setSig] = useState(null); // MySignaturePicker, only when no profile signature
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -130,7 +131,8 @@ export default function LeaveRequestClient({ ctx }) {
         endTime: unit === "hourly" ? endTime : undefined,
         reason: reason.trim(),
         contactDuringLeave: contact.trim(),
-        attachments: uploadsDone.map(({ url, publicId, name, type: t, size }) => ({ url, publicId, name, type: t, size })),
+        // Only the two forms the server accepts: { token } (a new upload) or { keep } (a stored file of this leave).
+        attachments: uploadsDone.map((a) => (a.token ? { token: a.token } : { keep: a.keep })),
         employeeSignature: ctx.profileSignature ? undefined : sig?.png,
       };
       const res = await fetch(editing ? `/api/leave/${editing._id}/resubmit` : "/api/leave", {
@@ -299,7 +301,7 @@ export default function LeaveRequestClient({ ctx }) {
                   <span className="mb-1 block text-[13px] font-medium" style={{ color: SLATE }}>
                     แนบไฟล์ {attachRequired ? <span style={{ color: RED }}>* (ลา{attachFrom} วันขึ้นไปต้องแนบ)</span> : "(ถ้ามี)"}
                   </span>
-                  <LeaveAttachments value={attachments} onChange={setAttachments} required={attachRequired} />
+                  <LeaveAttachments value={attachments} onChange={setAttachments} required={attachRequired} leaveId={editing?._id || null} />
                 </div>
               </div>
             </Step>
